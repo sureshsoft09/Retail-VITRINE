@@ -252,54 +252,52 @@ def delete_session(session_id: str):
 # --- Universal Commerce Protocol (UCP) Integration Endpoints ---
 
 @router.get("/ucp/checkout/{product_id}")
-def get_ucp_checkout_payload(product_id: str):
-    """Builds a verified UCP order manifest for immediate AP2 mandate checkout."""
-    prod = firestore_service.get_product_by_id(product_id)
-    if not prod:
-        raise HTTPException(status_code=404, detail=f"Product {product_id} not found.")
+def get_ucp_checkout_payload(product_id: str, fit_confidence: float = 0.94, pincode: str = "98101"):
+    """Creates a REAL UCP 2026-08-25 Checkout signed with ES256 JWS & Fit Assurance Gate #12."""
+    from backend.app.ucp.protocol import vitrine_ucp_protocol
 
-    unit_price = float(prod.price)
-    shipping_cost = 8.50
-    total_amount = round(unit_price + shipping_cost, 2)
-    checkout_id = f"ucp-chk-{uuid.uuid4().hex[:10]}"
-
-    return {
-        "ucp_version": "2026-01-11",
-        "checkout_session_id": checkout_id,
-        "protocol": "dev.ucp.shopping.checkout",
-        "merchant": {
-            "merchant_id": "merchant_vitrine_haute_couture",
-            "name": "VITRINE Autonomous Commerce",
-            "domain": "vitrine-merchant-commerce.web.app",
-        },
-        "order": {
-            "currency": prod.currency or "USD",
-            "items": [
-                {
-                    "item_id": prod.product_id,
-                    "title": prod.product_name,
-                    "category": prod.category,
-                    "unit_price": unit_price,
-                    "quantity": 1,
-                    "selected_size": prod.size[0] if prod.size else "M",
-                    "color": prod.color,
-                }
-            ],
-            "totals": {
-                "subtotal": unit_price,
-                "shipping": shipping_cost,
-                "tax": 0.00,
-                "total": total_amount,
+    rpc = vitrine_ucp_protocol.handle_mcp_rpc(
+        body={
+            "jsonrpc": "2.0",
+            "id": uuid.uuid4().hex,
+            "method": "tools/call",
+            "params": {
+                "name": "create_checkout",
+                "arguments": {
+                    "meta": {
+                        "ucp-agent": {"profile": "https://vitrine-fit-assurance.example/.well-known/ucp"},
+                        "idempotency-key": str(uuid.uuid4()),
+                    },
+                    "checkout": {
+                        "line_items": [{"item": {"id": product_id}, "quantity": 1}],
+                        "context": {
+                            "address_country": "US",
+                            "currency": "USD",
+                            "postal_code": pincode,
+                            "fit_confidence_score": fit_confidence,
+                            "input_mode": "fit_assurance_vto",
+                        },
+                    },
+                },
             },
-        },
-        "payment_handler": {
-            "handler_id": "google_pay_ap2_mandate",
-            "settlement_type": "autonomous_cryptographic_escrow",
-            "mandate_state": "READY_FOR_BUYER_SIGNATURE",
-        },
-        "fulfillment": {
-            "carrier": "fedex_express",
-            "sla": "Guaranteed 24h Express Delivery",
-            "atp_reservation": "CONFIRMED",
-        },
+        }
+    )
+    if "error" in rpc:
+        return {
+            "status": "BLOCKED_BY_FIT_ASSURANCE_GATE",
+            "fit_confidence_score": fit_confidence,
+            "error": rpc["error"],
+        }
+
+    checkout = rpc["result"]["structuredContent"]
+    ctx = vitrine_ucp_protocol.session_context.get(checkout["id"], {})
+    return {
+        "ucp_version": checkout["ucp"]["version"],
+        "checkout_session_id": checkout["id"],
+        "protocol": "dev.ucp.shopping.checkout",
+        "fit_assurance_extension": "com.cognizant.vitrine.fit_assurance",
+        "fit_confidence_score": fit_confidence,
+        "checkout": checkout,
+        "merchant_jwk": vitrine_ucp_protocol.signer.public_key,
+        "gate_result": (ctx.get("transaction_result") or {}).get("gate_result"),
     }

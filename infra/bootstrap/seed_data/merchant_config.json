@@ -1,0 +1,15 @@
+{
+  "merchant_id": "merchant_vitrine_default",
+  "merchant_name": "VITRINE Autonomous Commerce",
+  "active_vertical": "apparel",
+  "max_discount_pct": 15.0,
+  "margin_floor_pct": 18.0,
+  "max_order_usd": 250.0,
+  "min_fit_confidence": 0.65,
+  "return_handling_cost_usd": 14.0,
+  "buyer_reputation_floor": 0.40,
+  "kill_switch_active": false,
+  "replay_mode_active": false,
+  "updated_by": "seed_bootstrap",
+  "updated_at": "2026-12-18T00:00:00Z"
+}

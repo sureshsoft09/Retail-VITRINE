@@ -18,18 +18,19 @@ class Settings(BaseSettings):
     )
 
     # GCP Core
-    GCP_PROJECT_ID: str = "gcp-aibuildercup-project"
+    GCP_PROJECT_ID: str = "commerceagentathonproj"
     GCP_REGION: str = "us-central1"
-    STAGING_BUCKET: str = "gs://vitrine-staging-agents"
+    GOOGLE_CLOUD_LOCATION: str = "global"
+    STAGING_BUCKET: str = "gs://commerceagentathonproj-staging-agents"
 
     # Services
-    BFF_URL: str = "http://localhost:8080"
-    CORE_API_URL: str = "http://localhost:8081"
-    UCP_URL: str = "http://localhost:8082"
-    AGENTS_HOST_URL: str = "https://vitrine-agents-host-285078287322.us-central1.run.app"
+    BFF_URL: str = "http://127.0.0.1:8080"
+    CORE_API_URL: str = "http://127.0.0.1:8081"
+    UCP_URL: str = "http://127.0.0.1:8082"
+    AGENTS_HOST_URL: str = ""
 
-    # Vertex AI Agent Engine Deployed Resource
-    AGENT_ENGINE_RESOURCE_NAME: str = "projects/285078287322/locations/us-central1/reasoningEngines/4500934686062673920"
+    # Vertex AI Agent Engine Deployed Resource (set when deployed to Agent Engine)
+    AGENT_ENGINE_RESOURCE_NAME: str = ""
 
     # BigQuery & Firestore
     BQ_DATASET_CATALOG: str = "vitrine_commerce"

@@ -248,9 +248,186 @@ export const api = {
     }
   },
 
-  // UCP Capability Discovery
+  // UCP Capability Discovery (Conformant UCP 2026-08-25 4-Transport Profile)
   async getUCPCapabilities(): Promise<any> {
-    return fetchJson(`${UCP_BASE}/.well-known/ucp`);
+    try {
+      return await fetchJson(`${BFF_BASE}/.well-known/ucp`);
+    } catch {
+      return fetchJson(`${UCP_BASE}/.well-known/ucp`);
+    }
+  },
+
+  async getA2AAgentCard(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/.well-known/agent-card.json`);
+  },
+
+  // Live Data-Driven Control Tower Telemetry, Expected Impact Popup & Merchant Voice Ops
+  async getLiveControlTowerMetrics(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/control-tower/live-metrics`);
+  },
+
+  async getExpectedImpact(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/control-tower/expected-impact`);
+  },
+
+  async askMerchantVoiceOps(question: string): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/control-tower/voice-query`, {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    });
+  },
+
+  // Multi-Category Catalog & Live Gemini Vision Re-Index
+  async listCatalogProducts(verticalId?: string, indexingStatus?: string): Promise<any> {
+    const params = new URLSearchParams();
+    if (verticalId && verticalId !== "all") params.set("vertical_id", verticalId);
+    if (indexingStatus) params.set("indexing_status", indexingStatus);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return fetchJson(`${BFF_BASE}/api/catalogue/products${qs}`);
+  },
+
+  getProductImageUrl(imageUrl?: string, sku?: string): string {
+    if (!imageUrl && sku) return `${BFF_BASE}/api/catalogue/products/${encodeURIComponent(sku)}/image`;
+    if (!imageUrl) return "";
+    if (imageUrl.startsWith("http")) return imageUrl;
+    return `${BFF_BASE}${imageUrl.startsWith("/") ? imageUrl : "/" + imageUrl}`;
+  },
+
+  async resetDemoArrivals(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/catalogue/reset-arrivals`, { method: "POST" });
+  },
+
+  async reindexCatalog(skus?: string[]): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/catalogue/reindex`, {
+      method: "POST",
+      body: JSON.stringify({ skus: skus || null }),
+    });
+  },
+
+  // Multimodal Moment Parser & End-to-End Mobile Shopper Agent Flow
+  async parseMomentImage(formData: FormData): Promise<any> {
+    const res = await fetch(`${BFF_BASE}/api/moment/parse-image`, {
+      method: "POST",
+      body: formData,
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async executeMoment(payload: {
+    prompt?: string;
+    input_mode?: string;
+    preset_moment?: string;
+    apply_wardrobe?: boolean;
+    user_id?: string;
+    pincode?: string;
+    requested_discount_pct?: number;
+    fit_confidence_score?: number;
+    persona?: string;
+  }): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/moment/execute`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Shopper Wardrobe Context Memory
+  async getShopperWardrobe(userId: string = "demo-shopper"): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/shopper/wardrobe/${encodeURIComponent(userId)}`);
+  },
+
+  async saveShopperWardrobe(userId: string, data: Record<string, any>): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/shopper/wardrobe/${encodeURIComponent(userId)}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async clearShopperWardrobe(userId: string = "demo-shopper"): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/shopper/wardrobe/${encodeURIComponent(userId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  // Real UCP 2026-08-25 Checkout & Mock Wallet AP2 Cryptographic Signing
+  async createUCPCheckout(payload: {
+    sku: string;
+    quantity?: number;
+    pincode?: string;
+    requested_discount_pct?: number;
+    fit_confidence_score?: number;
+    persona?: string;
+    input_mode?: string;
+  }): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/ucp/checkout/create`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async getUCPCheckout(checkoutId: string): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/ucp/checkout/${encodeURIComponent(checkoutId)}`);
+  },
+
+  async signAndCompleteUCPCheckout(
+    checkoutId: string,
+    payload?: {
+      authorization_channel?: string;
+      attack_mode?: "none" | "tamper" | "forged" | "replay";
+      buyer_profile?: string;
+    }
+  ): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/ucp/checkout/${encodeURIComponent(checkoutId)}/sign-and-complete`, {
+      method: "POST",
+      body: JSON.stringify(payload || { authorization_channel: "device_biometric", attack_mode: "none" }),
+    });
+  },
+
+  // Firestore + BigQuery Merchant Config, Carrier SLAs, Inventory & Vertical Gate Profiles
+  async getAutonomyPolicy(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/autonomy`);
+  },
+
+  async updateAutonomyPolicy(updates: Record<string, any>): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/autonomy`, {
+      method: "PUT",
+      body: JSON.stringify(updates),
+    });
+  },
+
+  async toggleKillSwitch(active: boolean): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/killswitch?active=${active}`, { method: "POST" });
+  },
+
+  async listCarrierSlas(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/carrier-slas`);
+  },
+
+  async upsertCarrierSla(sla: Record<string, any>): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/carrier-slas`, {
+      method: "PUT",
+      body: JSON.stringify(sla),
+    });
+  },
+
+  async listInventoryNodes(sku?: string): Promise<any> {
+    const qs = sku ? `?sku=${encodeURIComponent(sku)}` : "";
+    return fetchJson(`${BFF_BASE}/api/admin/inventory${qs}`);
+  },
+
+  async listGateProfiles(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/gate-profiles`);
+  },
+
+  async updateGateProfile(verticalId: string, profile: Record<string, any>): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/gate-profiles/${encodeURIComponent(verticalId)}`, {
+      method: "PUT",
+      body: JSON.stringify(profile),
+    });
+  },
+
+  async getUnderwritingPack(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/ledger/underwriting-pack`);
   },
 
   // UCP Accept Offer Endpoint (Settlement via Universal Commerce Protocol with resilient fallback)

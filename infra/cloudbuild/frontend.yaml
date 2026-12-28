@@ -1,0 +1,19 @@
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-f'
+      - 'Dockerfile'
+      - '--build-arg'
+      - 'VITE_BFF_API_URL=${_VITE_BFF_API_URL}'
+      - '--build-arg'
+      - 'VITE_UCP_API_URL=${_VITE_UCP_API_URL}'
+      - '-t'
+      - '${_IMAGE}'
+      - '.'
+images:
+  - '${_IMAGE}'
+substitutions:
+  _VITE_BFF_API_URL: ''
+  _VITE_UCP_API_URL: ''
+  _IMAGE: 'us-central1-docker.pkg.dev/commerceagentathonproj/vitrine/vitrine-frontend:latest'

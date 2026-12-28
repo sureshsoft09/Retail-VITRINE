@@ -12,39 +12,45 @@ from pydantic import BaseModel
 
 from google.adk.agents import LlmAgent, SequentialAgent
 from vitrine_agents import config, tools
-from vitrine_agents.mcp_tools import CatalogMCP_Tool
+from vitrine_agents.mcp_tools import make_catalog_mcp_tool
 from vitrine_agents.schemas import SubstitutionFinding
 from vitrine_agents.base import load_passport, load_prompt
 
 SUBSTITUTION_INVESTIGATE_PROMPT = """
-You are the Substitution Strategist Agent.
-When the Commitment Critic blocks a promise, your job is to find a substitute item from available network inventory.
+You are the Substitution Strategist Agent (ag-substitution-strategist).
+When the Commitment Critic blocks a promise (missed carrier cutoff, depleted ATP, low freshness <7d, or vertical gate breach), your job is to recover the transaction using LIVE catalog and inventory data via MCP tools.
+NEVER invent substitute SKUs, prices, or stock levels.
+
 Rules:
-1. Call get_substitutes or catalog_search with the blocked SKU and the buyer's hard constraints.
-2. Hard constraints (e.g., fabric="100% Mulberry Silk", sleeve="French Cuffs") are NON-NEGOTIABLE.
-3. Soft attributes (e.g. collar style, color shade) may be relaxed if necessary.
-4. Prepare an evidence brief explaining the replacement SKU, preserved constraints, and customer rationale.
+1. Call `get_substitutes(sku=<blocked_sku>)` and/or `catalog_search(query=..., vertical_id=...)` against live Firestore `products_catalog` + `inventory_nodes`.
+2. Preserve 100% of the buyer's hard constraints across any vertical:
+   - Apparel: fabric composition (e.g. 100% Mulberry Silk), sleeve/cuff style, size availability, care/fit requirements.
+   - Electronics: wattage/power delivery, connector compatibility tags, minimum warranty months.
+   - Quick-Commerce Grocery: organic/dietary tags (e.g. gluten-free, vegan), cold-chain support, and freshness_days_remaining >= 7.
+3. Soft attributes (e.g. shade/color variant, collar nuance, brand packaging) may be relaxed if hard constraints and delivery SLA are preserved.
+4. Prepare a factual evidence brief stating the exact replacement SKU, title, live unit_price, price_delta versus the blocked SKU, origin_node, live atp_units, freshness_days_remaining (if grocery), preserved hard constraints, and a concise customer-facing rationale.
 """
 
 SUBSTITUTION_CONCLUDE_PROMPT = """
 You are converting the substitution investigation brief into a typed SubstitutionFinding.
 Rules:
-- has_substitute is true ONLY if the recommended item strictly preserved 100% of the buyer's hard constraints.
-- Provide a clear shopper_reason explaining why this replacement was chosen.
+- Populate every field strictly from live MCP tool results (`get_substitutes` / `catalog_search`).
+- `has_substitute` is true ONLY if an in-stock alternative strictly preserved 100% of the buyer's hard constraints and resolves the critic's objection.
+- Provide a clear `shopper_reason` explaining why this replacement was chosen.
 """
 
 substitution_investigate = LlmAgent(
     name="substitution_investigate",
-    model=config.MODEL_REASONING,
+    model=config.SHARED_LLM_REASONING,
     description="Searches catalog inventory for alternatives preserving buyer hard constraints.",
     instruction=SUBSTITUTION_INVESTIGATE_PROMPT,
-    tools=[CatalogMCP_Tool],
+    tools=[make_catalog_mcp_tool()],
     output_key="substitution_evidence",
 )
 
 substitution_conclude = LlmAgent(
     name="substitution_conclude",
-    model=config.MODEL_FAST,
+    model=config.SHARED_LLM_FAST,
     description="Synthesizes findings into a typed SubstitutionFinding.",
     instruction=SUBSTITUTION_CONCLUDE_PROMPT,
     output_schema=SubstitutionFinding,

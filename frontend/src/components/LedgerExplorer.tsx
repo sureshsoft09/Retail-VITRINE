@@ -13,6 +13,23 @@ export const LedgerExplorer: React.FC = () => {
   const [priceInput, setPriceInput] = useState(120.60);
   const [nodeInput, setNodeInput] = useState("DC-NORTH");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [underwritingPack, setUnderwritingPack] = useState<any | null>(null);
+
+  const handleExportUnderwritingPack = async () => {
+    try {
+      const pack = await api.getUnderwritingPack();
+      setUnderwritingPack(pack);
+      const blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `vitrine-underwriting-pack-${pack.pack_id || "latest"}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setErrorMsg(err.message || "Failed to generate underwriting pack");
+    }
+  };
 
   // Fallback records if network initializing
   const sampleCommitments: CommitmentRecord[] = [
@@ -135,6 +152,15 @@ export const LedgerExplorer: React.FC = () => {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isVerifying ? "animate-spin" : ""}`} />
             {isVerifying ? "Verifying Hashes..." : "Re-Verify Chain"}
+          </button>
+
+          <button
+            onClick={handleExportUnderwritingPack}
+            className="flex items-center gap-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 px-3.5 py-2 rounded-lg font-mono text-xs font-bold transition-all"
+            title="Export Insurable Promises actuarial underwriting JSON pack backed by SHA-256 ledger evidence"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            Insurable Promises Pack{underwritingPack ? ` (${underwritingPack.insurable_promises?.underwriting_tier})` : ""}
           </button>
 
           <button

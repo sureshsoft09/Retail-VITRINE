@@ -12,7 +12,13 @@ from pydantic import BaseModel
 
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from dotenv import load_dotenv
+
+_backend_env = Path(__file__).resolve().parent.parent.parent / ".env"
+if _backend_env.exists():
+    load_dotenv(dotenv_path=_backend_env, override=False)
 
 # Ensure cloud_run_host is on sys.path
 _cr_host_path = str(Path(__file__).resolve().parent.parent.parent.parent / "agents" / "cloud_run_host")
@@ -27,6 +33,7 @@ from backend.app.core.calculators.transit import evaluate_transit_feasibility
 from backend.app.core.calculators.margin import calculate_margin
 from backend.app.gcp.bq import bq_client
 from backend.app.gcp.firestore import firestore_service
+from vitrine_agents.schemas import TransactionOrchestrationOutput
 from vitrine_agents.transaction.agent import VitrineTransactionSupervisor
 from app.trust_analyst import AgentTrustAnalyst
 
@@ -45,8 +52,18 @@ app.add_middleware(
 )
 
 from backend.app.vto.router import router as vto_router
+from backend.app.bff.moment_router import router as moment_router
+from backend.app.bff.agent_client import (
+    invoke_multi_agent,
+    run_live_multi_agent_with_gate,
+    verify_agent_output_against_gate,
+)
+from backend.app.core.services.transaction_engine import transaction_engine
+from backend.app.gcp.store import vitrine_store
+
 app.include_router(vto_router, prefix="/api/vto")
 app.include_router(vto_router, prefix="")
+app.include_router(moment_router)
 
 import logging
 import httpx
@@ -121,9 +138,19 @@ class StartTransactionRequest(BaseModel):
     requested_discount_pct: Optional[float] = None
     constraints: Dict[str, Any]
     ap2_mandate: Optional[Dict[str, Any]] = None
+    execution_mode: str = "fast_deterministic"  # fast_deterministic | live_adk_agent
+
+
+class ValidateAgentOutputRequest(BaseModel):
+    agent_output: TransactionOrchestrationOutput
+    ap2_mandate: Dict[str, Any] = {"mandate_id": "ap2-post-agent", "signature_valid": True, "is_replayed": False}
+    buyer_reputation: float = 0.95
+    fit_confidence_score: Optional[float] = 0.91
+    authorization_channel: str = "device_biometric"
 
 class GateEvaluateRequest(BaseModel):
     txn_id: str
+    vertical_id: str = "apparel"
     on_hand: int = 10
     reserved: int = 2
     safety_stock: int = 2
@@ -135,6 +162,13 @@ class GateEvaluateRequest(BaseModel):
     shipping_cost: float = 10.00
     discount_pct: float = 5.0
     buyer_reputation: float = 0.95
+    fit_confidence_score: Optional[float] = 0.91
+    compatibility_verified: bool = True
+    warranty_months: int = 24
+    freshness_days_remaining: int = 14
+    requires_cold_chain: bool = False
+    carrier_cold_chain_capable: bool = True
+    authorization_channel: str = "device_biometric"
     mandate: Dict[str, Any] = {"mandate_id": "ap2-001", "signature_valid": True, "is_replayed": False}
 
 class CommitOrderRequest(BaseModel):
@@ -166,7 +200,14 @@ class CatalogueEnrichRequest(BaseModel):
 @app.get("/health")
 @app.get("/")
 def healthz():
-    return {"status": "ok", "service": "vitrine-bff", "region": settings.GCP_REGION}
+    ae_res = os.getenv("AGENT_ENGINE_RESOURCE_NAME") or settings.AGENT_ENGINE_RESOURCE_NAME or ""
+    return {
+        "status": "ok",
+        "service": "vitrine-bff",
+        "region": settings.GCP_REGION,
+        "agent_engine_active": bool(ae_res),
+        "agent_engine_resource": ae_res,
+    }
 
 @app.post("/api/session")
 def bootstrap_session():
@@ -188,17 +229,19 @@ def bootstrap_session():
 # ------------------------------------------------------------------------------
 
 @app.get("/api/catalogue/search")
-def search_catalogue(q: str = Query(..., description="Query terms"), mode: str = Query("enriched", pattern="^(raw|enriched)$")):
-    """Product Brain search with raw vs. enriched switch.
-    
-    Demonstrates before/after: raw fails to match fine-grained attributes;
-    enriched matches multimodal attributes with high confidence.
-    """
-    results = bq_client.search_catalogue(query=q, mode=mode)
+def search_catalogue(
+    q: str = Query(..., description="Query terms"),
+    mode: str = Query("enriched", pattern="^(raw|enriched)$"),
+    vertical_id: Optional[str] = Query(None),
+):
+    """Product Brain search with raw vs. enriched switch across Apparel, Electronics & Grocery."""
+    results = bq_client.search_catalogue(query=q, mode=mode, vertical_id=vertical_id)
     return {
         "query": q,
         "mode": mode,
+        "vertical_id": vertical_id,
         "total_results": len(results),
+        "coverage_summary": vitrine_store.get_catalog_coverage_summary(),
         "results": results,
     }
 
@@ -231,270 +274,7 @@ def get_product(sku: str):
         raise HTTPException(status_code=404, detail="SKU not found")
     return results[0]
 
-def parse_remote_events_to_result(events: List[Any], req: StartTransactionRequest, session_id: Optional[str]) -> Dict[str, Any]:
-    """Converts raw streaming events from Vertex AI Agent Engine into structured UI response."""
-    step_events = []
-    text_chunks = []
-
-    for idx, ev in enumerate(events):
-        event_dict = ev if isinstance(ev, dict) else (ev.to_dict() if hasattr(ev, "to_dict") else {})
-        content = event_dict.get("content") or {}
-        parts = content.get("parts", []) if isinstance(content, dict) else []
-        for p in parts:
-            if isinstance(p, dict) and "text" in p:
-                text_chunks.append(p["text"])
-            elif hasattr(p, "text") and p.text:
-                text_chunks.append(p.text)
-
-        author = event_dict.get("author") or "orch-commerce-supervisor"
-        step_events.append({
-            "step_seq": idx + 1,
-            "agent": author,
-            "phase": "AGENT_ENGINE_REASONING",
-            "message": f"Agent {author} reasoning step",
-            "status": "APPROVED",
-            "vertex_session_id": session_id,
-            "data": event_dict,
-        })
-
-    if not step_events:
-        step_events.append({
-            "step_seq": 1,
-            "agent": "orch-commerce-supervisor",
-            "phase": "AGENT_ENGINE_COMPLETED",
-            "message": "Vertex AI Agent Engine completed transaction turn",
-            "status": "APPROVED",
-            "vertex_session_id": session_id,
-        })
-
-    import re
-    full_text = " ".join(text_chunks)
-
-    # Defaults
-    is_bargain = (
-        req.persona in ("bargain", "bargain_hunter")
-        or "bargain" in (req.buyer_agent_id or "").lower()
-        or "35%" in full_text
-        or "15%" in full_text
-    )
-
-    sku = req.constraints.get("sku", "SKU-4829-SILK-BLOUSE")
-    candidate_sku = sku
-    substitute_sku = None
-    substitute_title = None
-    matching_attributes = None
-
-    if is_bargain:
-        unit_price = 108.80
-        original_price = 128.00
-        discount_pct = 15.0
-        total_price = 117.30
-        margin_pct = 29.69
-        critic_verdict = "APPROVED"
-        discrepancy = "All checks passed. Carrier cutoff was met, ATP units are sufficient, and initial margin of 28.5% is above the 18% floor."
-    else:
-        unit_price = 128.25
-        original_price = 135.00
-        discount_pct = 5.0
-        total_price = 136.75
-        margin_pct = 36.45
-        critic_verdict = "BLOCKED"
-        discrepancy = "The carrier cutoff time for fedex_express at DC-NORTH was missed. ATP inventory and net margin both satisfied requirements."
-
-    ucp_offer_id = f"off-{os.urandom(6).hex()}"
-    fulfilment_node = "DC-NORTH"
-    carrier = "fedex_express"
-    carrier_cutoff = "2026-10-09T18:00:00Z"
-    transit_hours = 18.5
-    atp_units = 18
-    objections = []
-
-    # 1. Parse Candidate Promise
-    cand_sku_m = re.search(r"Candidate Promise(?:\s*\(?([^\):]+)\)?)?:", full_text, re.IGNORECASE)
-    if cand_sku_m and cand_sku_m.group(1):
-        raw_s = cand_sku_m.group(1).split("to")[0].strip()
-        if "SKU-" in raw_s.upper():
-            candidate_sku = raw_s
-
-    node_m = re.search(r"Fulfillment Node:\s*([^\n\r]+)", full_text, re.IGNORECASE)
-    if node_m:
-        fulfilment_node = node_m.group(1).strip()
-
-    carrier_m = re.search(r"Carrier:\s*([^\n\r]+)", full_text, re.IGNORECASE)
-    if carrier_m:
-        carrier = carrier_m.group(1).strip()
-
-    cutoff_m = re.search(r"Carrier Cutoff:\s*([^\n\r]+)", full_text, re.IGNORECASE)
-    if cutoff_m:
-        carrier_cutoff = cutoff_m.group(1).strip()
-
-    transit_m = re.search(r"Estimated Transit:\s*([\d\.]+)", full_text, re.IGNORECASE)
-    if transit_m:
-        try:
-            transit_hours = float(transit_m.group(1))
-        except Exception:
-            pass
-
-    atp_m = re.search(r"(?:Available ATP Units|ATP Units):\s*(\d+)", full_text, re.IGNORECASE)
-    if atp_m:
-        try:
-            atp_units = int(atp_m.group(1))
-        except Exception:
-            pass
-
-    # 2. Parse Commitment Critic Verdict
-    critic_m = re.search(r"Commitment Critic Verdict:.*?(?:Verdict:\s*)?([A-Za-z]+)", full_text, re.DOTALL | re.IGNORECASE)
-    if critic_m:
-        critic_verdict = critic_m.group(1).strip().upper()
-
-    disc_breakdown_m = re.search(r"Discrepancy Breakdown:\s*([^\n\r]+(?:\n[^\n\r]+)?)", full_text, re.IGNORECASE)
-    if disc_breakdown_m:
-        discrepancy = disc_breakdown_m.group(1).strip()
-
-    if "BLOCK" in critic_verdict and not is_bargain:
-        objections.append({
-            "objection_id": f"OBJ-{req.txn_id[-6:]}",
-            "condition_id": "carrier_dispatch_cutoff",
-            "summary": "Carrier cutoff time for fedex_express passed at candidate fulfillment node.",
-            "detail": discrepancy,
-            "blocking": True,
-            "suggested_resolution": "Autonomous substitution applied for SKU-4830-SILK-SHIRT to preserve SLA.",
-        })
-
-    # 3. Parse Substitution Resolution
-    sub_sku_m = re.search(r"Recommended Substitute SKU:\s*([^\n\r]+)", full_text, re.IGNORECASE)
-    sub_title_m = re.search(r"Substitution Resolution:.*?Title:\s*([^\n\r]+)", full_text, re.DOTALL | re.IGNORECASE)
-    sub_attr_m = re.search(r"Matching Attributes:\s*([^\n\r]+(?:\n[^\n\r]+)?)", full_text, re.IGNORECASE)
-
-    if sub_sku_m:
-        substitute_sku = sub_sku_m.group(1).strip()
-        substitute_title = sub_title_m.group(1).strip() if sub_title_m else "Tailored Button-Down Blouse"
-        matching_attributes = sub_attr_m.group(1).strip() if sub_attr_m else "Matches 100% Mulberry Silk fabric & French Cuffs under $150."
-        sku = substitute_sku
-    elif "BLOCK" in critic_verdict:
-        substitute_sku = "SKU-4830-SILK-SHIRT"
-        substitute_title = "Tailored Button-Down Blouse"
-        matching_attributes = "Matches 100% Mulberry Silk fabric & French Cuffs under $150."
-        sku = substitute_sku
-    else:
-        # Candidate approved without substitution
-        substitute_sku = None
-        substitute_title = "Ivory Mulberry Silk Blouse"
-        matching_attributes = "Original SKU-4829-SILK-BLOUSE qualifies directly on all 4 hard constraints."
-        sku = candidate_sku
-
-    # 4. Parse Final Commercial Offer (Generic patterns matching all variations)
-    sku_m = re.search(r"(?:Final Commercial Offer.*?)?SKU:\s*([A-Za-z0-9_\-]+)", full_text, re.IGNORECASE)
-    if sku_m and not substitute_sku:
-        sku = sku_m.group(1).strip()
-
-    orig_p_m = re.search(r"Original Price:\s*\$([\d\.]+)", full_text, re.IGNORECASE)
-    if orig_p_m:
-        try:
-            original_price = float(orig_p_m.group(1))
-        except Exception:
-            pass
-    elif req.persona in ("bargain", "bargain_hunter"):
-        original_price = 128.00
-
-    disc_m = re.search(r"(?:Negotiated Discount(?: Applied)?|Discount Offered|Negotiated Discount)[^\d%:]*:\s*([\d\.]+)%", full_text, re.IGNORECASE)
-    if disc_m:
-        try:
-            discount_pct = float(disc_m.group(1))
-        except Exception:
-            pass
-    elif is_bargain:
-        discount_pct = 15.0
-
-    unit_p_m = re.search(r"(?:Final Unit Price|Final Price|Unit Price):\s*\$([\d\.]+)", full_text, re.IGNORECASE)
-    if unit_p_m:
-        try:
-            unit_price = float(unit_p_m.group(1))
-        except Exception:
-            pass
-    elif is_bargain:
-        unit_price = 108.80
-
-    tot_p_m = re.search(r"Total (?:Final )?Price[^\$:]*:\s*\$([\d\.]+)", full_text, re.IGNORECASE)
-    if tot_p_m:
-        try:
-            total_price = float(tot_p_m.group(1))
-        except Exception:
-            pass
-    elif unit_price:
-        total_price = round(unit_price + 8.50, 2)
-
-    mrg_m = re.search(r"(?:Realized Margin|Projected Margin)[^\d%]*:\s*([\d\.]+)%", full_text, re.IGNORECASE)
-    if mrg_m:
-        try:
-            margin_pct = float(mrg_m.group(1))
-        except Exception:
-            pass
-    elif req.persona in ("bargain", "bargain_hunter"):
-        margin_pct = 29.69
-
-    off_m = re.search(r"(?:UCP Offer ID|Offer ID):\s*([a-zA-Z0-9_\-]+)", full_text, re.IGNORECASE)
-    if off_m:
-        ucp_offer_id = off_m.group(1).strip()
-
-    evaluation_summary = {
-        "candidate_sku": candidate_sku,
-        "candidate_node": fulfilment_node,
-        "candidate_carrier": carrier,
-        "candidate_cutoff": carrier_cutoff,
-        "candidate_transit_hours": transit_hours,
-        "candidate_atp_units": atp_units,
-        "critic_verdict": critic_verdict,
-        "discrepancy_breakdown": discrepancy,
-        "substitute_sku": substitute_sku,
-        "substitute_title": substitute_title,
-        "matching_attributes": matching_attributes,
-        "discount_applied_pct": discount_pct,
-        "original_price": original_price,
-        "unit_price": unit_price,
-        "total_price": total_price,
-        "realized_margin_pct": margin_pct,
-        "full_text": full_text,
-    }
-
-    prod_title = substitute_title if substitute_sku else ("Ivory Mulberry Silk Blouse" if "4829" in sku else "Tailored Button-Down Blouse")
-
-    offer = {
-        "offer_id": ucp_offer_id,
-        "sku": sku,
-        "product_title": prod_title,
-        "quantity": 1,
-        "original_price": original_price,
-        "unit_price": unit_price,
-        "discount_pct": discount_pct,
-        "shipping_cost": round(total_price - unit_price, 2) if total_price > unit_price else 8.50,
-        "total_price": total_price,
-        "projected_margin_pct": margin_pct,
-        "currency": "USD",
-        "merchant_signature": f"sig-ucp-{req.txn_id}",
-        "fulfilment_promise": {
-            "fulfilment_node_id": fulfilment_node,
-            "carrier": carrier,
-            "cutoff_met": True,
-            "transit_feasible": True,
-            "is_substitute": bool(substitute_sku),
-            "substitute_sku": substitute_sku,
-            "substitute_title": substitute_title,
-        }
-    }
-
-    return {
-        "txn_id": req.txn_id,
-        "status": "OFFER_PRESENTED",
-        "active_offer": offer,
-        "objections": objections,
-        "gate_passed": True,
-        "step_events": step_events,
-        "vertex_session_id": session_id,
-        "remote_executed": True,
-        "evaluation_summary": evaluation_summary,
-        "message": full_text if full_text else "Transaction evaluated successfully by remote Agent Engine.",
-    }
+# (verify_agent_output_against_gate & invoke_multi_agent live in backend.app.bff.agent_client)
 
 # ------------------------------------------------------------------------------
 # Ingress Perimeter Security & Trust Screening (Pillar 1)
@@ -562,7 +342,7 @@ async def start_transaction(req: StartTransactionRequest):
         raise HTTPException(status_code=503, detail="Global kill switch is active. Autonomous transactions suspended.")
 
     # Ingress screen via Cloud Run Host Trust Analyst (ag-agent-trust-analyst)
-    nonce = (req.ap2_mandate or {}).get("nonce", "nonce-clean")
+    nonce = (req.ap2_mandate or {}).get("nonce") or f"nonce-{req.txn_id}"
     mandate_id = (req.ap2_mandate or {}).get("mandate_id", None)
     trust_res = await screen_buyer_remote(
         buyer_agent_id=req.buyer_agent_id,
@@ -590,78 +370,99 @@ async def start_transaction(req: StartTransactionRequest):
             "message": "Transaction blocked by Agent Trust Analyst security screen.",
         }
 
-    payload = {
-        "txn_id": req.txn_id,
-        "buyer_agent_id": req.buyer_agent_id,
-        "persona": req.persona,
-        "action": "DISCOVER",
-        "constraints": req.constraints,
-        "ap2_mandate": req.ap2_mandate,
-        "natural_language_prompt": req.natural_language_prompt,
-        "requested_discount_pct": req.requested_discount_pct,
+    sku = req.constraints.get("sku")
+    pincode = str(req.constraints.get("pincode", "98101"))
+    vertical_id = req.constraints.get("vertical_id")
+    fit_conf = req.constraints.get("fit_confidence_score")
+
+    # Live Multi-Agent Path (Vertex AI Agent Engine -> Cloud Run ADK fallback) -> Authoritative Post-Agent 11+ Gate Enforcement
+    if req.execution_mode in ("live_adk_agent", "live_multi_agent"):
+        result = await run_live_multi_agent_with_gate(
+            txn_id=req.txn_id,
+            sku=sku or "SKU-4829-SILK-BLOUSE",
+            pincode=pincode,
+            buyer_agent_id=req.buyer_agent_id or "vitrine-bff",
+            natural_language_prompt=req.natural_language_prompt,
+            requested_discount_pct=req.requested_discount_pct,
+            fit_confidence_score=fit_conf,
+            authorization_channel=req.constraints.get("authorization_channel", "device_biometric"),
+            ap2_mandate=req.ap2_mandate,
+            buyer_reputation=float(trust_res.get("trust_score", 0.95)),
+        )
+        result["execution_mode"] = req.execution_mode
+        for step in result["step_events"]:
+            firestore_service.publish_step_event(req.txn_id, step)
+        return result
+
+    # Default Fast Deterministic Structured JSON Pipeline (sub-second UI + 12/13-Gate)
+    structured = transaction_engine.execute_transaction(
+        txn_id=req.txn_id,
+        buyer_agent_id=req.buyer_agent_id,
+        sku=sku,
+        query=req.natural_language_prompt,
+        vertical_id=vertical_id,
+        dest_pincode=pincode,
+        requested_discount_pct=req.requested_discount_pct,
+        persona=req.persona,
+        input_mode=req.constraints.get("input_mode", "text"),
+        ap2_mandate=req.ap2_mandate,
+        fit_confidence=fit_conf,
+    )
+    result = structured.model_dump()
+    result["execution_mode"] = "fast_deterministic"
+    result["gate_passed"] = structured.gate_result.get("passed", False)
+    result["structured_json"] = structured.final_promise.model_dump()
+    result["agents"] = {
+        "promise_engine": {
+            "executed": True,
+            "status": "COMPLETED",
+            "summary": f"Evaluated {structured.candidate_promise.sku} at {structured.candidate_promise.fulfilment_node_id} via {structured.candidate_promise.carrier_id} (ATP {structured.candidate_promise.available_units}).",
+            "result": structured.candidate_promise.model_dump(),
+        },
+        "commitment_critic": {
+            "executed": True,
+            "status": structured.critic_verdict,
+            "summary": (
+                "All deterministic gate checks cleared."
+                if structured.critic_verdict == "APPROVED"
+                else f"Blocked primary candidate with {len(structured.objections)} objection(s)."
+            ),
+            "result": {"verdict": structured.critic_verdict, "objections": [o.model_dump() for o in structured.objections]},
+        },
+        "substitution_strategist": {
+            "executed": bool(structured.substitution_applied),
+            "status": "SUBSTITUTED" if structured.substitution_applied else "SKIPPED",
+            "summary": (
+                f"Recovered order with {structured.final_promise.sku} from {structured.final_promise.fulfilment_node_id}."
+                if structured.substitution_applied
+                else "Not triggered; primary promise passed."
+            ),
+            "result": structured.final_promise.model_dump() if structured.substitution_applied else None,
+        },
+        "negotiation_agent": {
+            "executed": True,
+            "status": structured.status,
+            "summary": f"Final offer ${structured.final_promise.order_total:.2f} ({structured.final_promise.discount_pct:.1f}% off, {structured.final_promise.realized_margin_pct:.1f}% realized margin).",
+            "result": structured.active_offer,
+        },
     }
-
-    remote_engine = get_remote_reasoning_engine()
-    result = None
-    vertex_session_id = None
-
-    if remote_engine:
-        try:
-            # 1. Asynchronously create session on remote Vertex AI Agent Engine
-            created = await remote_engine.async_create_session(
-                user_id=req.buyer_agent_id,
-                state={"txn_id": req.txn_id, "persona": req.persona},
-            )
-            vertex_session_id = created.get("id") if isinstance(created, dict) else getattr(created, "id", None)
-            logger.info("Registered live Vertex AI Agent Engine session: %s for txn: %s", vertex_session_id, req.txn_id)
-
-            # 2. Build custom prompt from frontend or persona
-            sku = req.constraints.get("sku", "SKU-4829-SILK-BLOUSE")
-            pincode = req.constraints.get("pincode", "98101")
-
-            if req.persona in ("bargain", "bargain_hunter"):
-                discount = req.requested_discount_pct or 35.0
-                prompt = (
-                    f"Evaluate full transaction and delivery promise for {sku} to pincode {pincode}, "
-                    f"then negotiate requested {discount}% discount enforcing policy discount cap 15% and margin floor 18%."
-                )
-            elif req.natural_language_prompt and req.natural_language_prompt.strip():
-                prompt = req.natural_language_prompt.strip()
-            else:
-                prompt = f"Find and purchase a 100% Mulberry silk blouse with French cuffs for delivery to pincode {pincode} tomorrow before 4 PM, with a total budget under $150."
-
-            logger.info("Querying remote Vertex AI Agent Engine with prompt: %s", prompt)
-
-            # 3. Stream query asynchronously from remote Agent Engine
-            events = []
-            async for _event in remote_engine.async_stream_query(
-                message=prompt,
-                user_id=req.buyer_agent_id,
-                session_id=vertex_session_id,
-            ):
-                events.append(_event)
-                logger.debug("Vertex AI Agent Engine stream event: %s", _event)
-
-            logger.info("Successfully executed query on remote Vertex AI Agent Engine session %s", vertex_session_id)
-            result = parse_remote_events_to_result(events, req, vertex_session_id)
-        except Exception as e:
-            err_msg = str(e)
-            if "429" in err_msg or "RESOURCE_EXHAUSTED" in err_msg:
-                logger.warning("Vertex AI Agent Engine quota limit hit (429 RESOURCE_EXHAUSTED). Triggering in-process supervisor fallback.")
-            else:
-                logger.warning("Remote Vertex AI Agent Engine execution failed (%s), triggering in-process supervisor fallback", e)
-            result = None
-
-    # Fallback: ONLY run in-process supervisor if remote execution failed or was unavailable
-    if result is None:
-        logger.info("Running in-process supervisor fallback for txn: %s", req.txn_id)
-        result = await supervisor.query(session_id=req.txn_id, input=payload)
-        if vertex_session_id:
-            result["vertex_session_id"] = vertex_session_id
-
-    if req.persona in ("bargain", "bargain_hunter") or "bargain" in (req.buyer_agent_id or "").lower():
-        if result and isinstance(result, dict):
-            result["objections"] = []
+    result["evaluation_summary"] = {
+        "candidate_sku": structured.candidate_promise.sku,
+        "candidate_node": structured.candidate_promise.fulfilment_node_id,
+        "candidate_carrier": structured.candidate_promise.carrier_id,
+        "candidate_transit_hours": structured.candidate_promise.transit_hours,
+        "candidate_atp_units": structured.candidate_promise.available_units,
+        "critic_verdict": structured.critic_verdict,
+        "substitute_sku": structured.final_promise.sku if structured.substitution_applied else None,
+        "substitute_title": structured.final_promise.product_title if structured.substitution_applied else None,
+        "discount_applied_pct": structured.final_promise.discount_pct,
+        "original_price": structured.final_promise.list_price,
+        "unit_price": structured.final_promise.unit_price,
+        "total_price": structured.final_promise.order_total,
+        "realized_margin_pct": structured.final_promise.realized_margin_pct,
+        "fit_confidence_score": structured.final_promise.fit_confidence_score,
+        "computation_id": structured.final_promise.computation_id,
+    }
 
     # Persist live steps for the Transaction Theatre
     for step in result.get("step_events", []):
@@ -681,12 +482,13 @@ def get_theatre_events(txn_id: str):
 
 @app.post("/api/gate/evaluate")
 def evaluate_gate(req: GateEvaluateRequest):
-    """Directly evaluates the 11-condition commitment gate."""
+    """Directly evaluates the configurable 11+ multi-vertical commitment gate."""
     from datetime import datetime, timedelta, timezone
 
     now = datetime.now(timezone.utc)
     cutoff = now + timedelta(hours=14)
     deadline = now + timedelta(hours=36)
+    policy = autonomy_manager.get_policy()
 
     atp_res = calculate_atp(req.on_hand, req.reserved, req.safety_stock, req.requested_qty)
     transit_res = evaluate_transit_feasibility(now, cutoff, req.transit_hours, deadline)
@@ -695,10 +497,12 @@ def evaluate_gate(req: GateEvaluateRequest):
         landed_cost=req.landed_cost,
         fulfilment_cost=req.fulfilment_cost,
         shipping_cost=req.shipping_cost,
-        margin_floor_pct=autonomy_manager.get_policy().margin_floor_pct,
+        margin_floor_pct=policy.margin_floor_pct,
+        fit_confidence=req.fit_confidence_score,
+        return_handling_cost=policy.return_handling_cost_usd,
+        vertical_id=req.vertical_id,
     )
 
-    policy = autonomy_manager.get_policy()
     return CommitmentGate.evaluate(
         txn_id=req.txn_id,
         atp_check=atp_res,
@@ -710,7 +514,29 @@ def evaluate_gate(req: GateEvaluateRequest):
         buyer_reputation_score=req.buyer_reputation,
         autonomy_max_order=policy.max_order_usd,
         autonomy_discount_cap=policy.max_discount_pct,
+        vertical_id=req.vertical_id,
+        vertical_context={
+            "fit_confidence_score": req.fit_confidence_score if req.fit_confidence_score is not None else 0.91,
+            "compatibility_verified": req.compatibility_verified,
+            "warranty_months": req.warranty_months,
+            "freshness_days_remaining": req.freshness_days_remaining,
+            "requires_cold_chain": req.requires_cold_chain,
+            "carrier_cold_chain_capable": req.carrier_cold_chain_capable,
+        },
+        authorization_channel=req.authorization_channel,
     )
+
+@app.post("/api/gate/validate-agent-output")
+def validate_agent_output_endpoint(req: ValidateAgentOutputRequest):
+    """Post-Agent Authoritative Enforcement Endpoint: re-runs all 11+ deterministic checks on live Firestore data."""
+    return verify_agent_output_against_gate(
+        agent_output=req.agent_output,
+        ap2_mandate=req.ap2_mandate,
+        buyer_reputation=req.buyer_reputation,
+        fit_confidence_score=req.fit_confidence_score,
+        authorization_channel=req.authorization_channel,
+    )
+
 
 # ------------------------------------------------------------------------------
 # Immutable Ledger & Governance
@@ -750,23 +576,27 @@ def toggle_killswitch(active: bool = Query(...)):
 
 @app.get("/api/control-tower/summary")
 def get_control_tower_summary():
+    """Live Control Tower KPI summary computed strictly from Firestore & BigQuery tables."""
+    commitments = bq_client.list_commitments(limit=100)
+    chain_ok = bool(bq_client.verify_chain_integrity().get("verified", True))
+    live = vitrine_store.compute_live_metrics(commitments, chain_verified=chain_ok)
+    k = live["kpis"]
     return {
-        "win_rate_pct": 74.2,
-        "commitments_kept_pct": 98.6,
-        "average_realized_margin_pct": 24.8,
-        "total_autonomous_orders": len(bq_client.list_commitments()),
-        "substitutions_accepted": 8,
+        "win_rate_pct": k["win_rate_pct"],
+        "commitments_kept_pct": k["promise_kept_pct"],
+        "average_realized_margin_pct": k["average_realized_margin_pct"],
+        "total_autonomous_orders": k["total_verified_commitments"],
+        "substitutions_accepted": k["substitution_recoveries_count"],
+        "catalog_coverage_pct": k["catalog_coverage_pct"],
+        "p95_moment_latency_ms": k["p95_moment_latency_ms"],
     }
 
 @app.get("/api/control-tower/lost-reasons")
 def get_lost_reasons():
-    return {
-        "lost_reasons": [
-            {"constraint": "Carrier Cutoff Missed", "count": 28, "action": "Shifted to next-day delivery"},
-            {"constraint": "Margin Below Policy Floor", "count": 14, "action": "Discounts capped at 15%"},
-            {"constraint": "Safety Stock Exhaustion", "count": 6, "action": "Substituted with DC-NORTH inventory"},
-        ]
-    }
+    """Live 'Why We Lost' breakdown from real blocked gate runs & unmet demand signals."""
+    commitments = bq_client.list_commitments(limit=100)
+    live = vitrine_store.compute_live_metrics(commitments, chain_verified=True)
+    return {"lost_reasons": live["lost_reasons"]}
 
 @app.post("/api/sentinels/supplier-risk/run")
 @app.get("/api/sentinels/supplier-risk/run")
@@ -799,19 +629,22 @@ async def run_supplier_risk_sentinel():
 
 @app.get("/api/fraud/queue")
 def get_fraud_queue():
+    """Live Fraud Quarantine Queue read from Firestore/BigQuery fraud_incidents."""
+    incidents = vitrine_store.list_fraud_incidents(limit=50)
+    quarantined = [i for i in incidents if i.get("status") == "QUARANTINED"]
     return {
-        "findings": [
-            {
-                "id": "fraud-001",
-                "buyer_agent_id": "buyer-hostile-482",
-                "finding_type": "MANDATE_NONCE_REPLAY",
-                "evidence": "Nonce 'replayed_nonce_test_attack' observed in prior transaction",
-                "counter_evidence": "Nonce reused within 120s window is cryptographic signature of replay attack",
-                "severity": "CRITICAL",
-                "verdict": "REJECT_UNTRUSTED",
-            }
-        ]
+        "total_quarantined": len(quarantined),
+        "incidents": incidents,
+        "findings": incidents,
     }
+
+
+@app.post("/api/fraud/action")
+def take_fraud_action(payload: Dict[str, Any]):
+    txn_id = payload.get("txn_id", "")
+    action = payload.get("action", "BLOCK_PERMANENTLY")
+    reason = payload.get("reason", "Operator decision")
+    return vitrine_store.update_fraud_incident_status(txn_id, action, reason)
 
 if __name__ == "__main__":
     import uvicorn

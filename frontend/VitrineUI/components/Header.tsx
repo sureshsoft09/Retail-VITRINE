@@ -16,6 +16,8 @@ import {
   Radio,
   Lock,
   Shirt,
+  Smartphone,
+  ExternalLink,
 } from "lucide-react";
 import { api } from "../api";
 import { ServiceHealth } from "../types";
@@ -272,7 +274,15 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onSelectTab }) => {
                 Autonomy Kill Switch
               </span>
               <button
-                onClick={() => setKillSwitchActive(!killSwitchActive)}
+                onClick={async () => {
+                  const next = !killSwitchActive;
+                  setKillSwitchActive(next);
+                  try {
+                    await api.toggleKillSwitch(next);
+                  } catch {
+                    // local state updated
+                  }
+                }}
                 className={`relative inline-flex h-4 w-8 items-center rounded-full transition-colors ${
                   killSwitchActive ? "bg-[#9E4736]" : "bg-[#2D6A4F]"
                 }`}
@@ -309,6 +319,28 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onSelectTab }) => {
             </div>
           </div>
 
+          {/* Moment Commerce Launchers (Mobile Shopper + UCP Embedded) */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <a
+              href="/shopper"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-[#181614] hover:bg-[#2D6A4F] text-white text-[10px] font-bold transition-all shadow-xs"
+            >
+              <Smartphone className="w-3 h-3" />
+              <span>Shopper App</span>
+            </a>
+            <a
+              href="/embed-demo"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white hover:bg-[#EAE4D7] border border-[#E8E2D6] text-[#1C1917] text-[10px] font-bold transition-all"
+            >
+              <ExternalLink className="w-3 h-3 text-[#2D6A4F]" />
+              <span>UCP Embed</span>
+            </a>
+          </div>
+
           {/* Live Services & UCP Badge */}
           <div className="flex items-center justify-between text-[10px] text-[#78716C] pt-1">
             <div className="flex items-center gap-1">
@@ -318,7 +350,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onSelectTab }) => {
                 }`}
               />
               <span className="font-medium">
-                BFF {bffHealth?.latency_ms ? `${bffHealth.latency_ms}ms` : "Cloud Run"}
+                BFF {bffHealth?.latency_ms ? `${bffHealth.latency_ms}ms` : "Local"}
               </span>
             </div>
 
@@ -327,7 +359,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onSelectTab }) => {
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white hover:bg-[#EAE4D7] border border-[#E8E2D6] text-[9.5px] font-semibold text-[#1C1917] transition-all"
             >
               <Globe className="w-2.5 h-2.5 text-[#2D6A4F]" />
-              <span>UCP Spec</span>
+              <span>UCP 2026</span>
             </button>
           </div>
         </div>

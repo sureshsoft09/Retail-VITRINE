@@ -20,24 +20,36 @@ CATALOG_MCP_URL = _normalize_mcp_url(config.MCP_CATALOG_URL)
 PROMISE_MCP_URL = _normalize_mcp_url(config.MCP_PROMISE_URL)
 COMMERCE_MCP_URL = _normalize_mcp_url(config.MCP_COMMERCE_URL)
 
-# ADK MCP Toolsets (with 30s connection timeout for reliable local handshake)
-CatalogMCP_Tool = MCPToolset(
-    connection_params=StreamableHTTPConnectionParams(
-        url=CATALOG_MCP_URL,
-        timeout=30.0,
-    ),
-)
+# Factory helpers ensure each ADK LlmAgent / AgentTool owns an isolated MCPToolset
+# so sub-agent runner cleanup never tears down the supervisor's live MCP session.
+def make_catalog_mcp_tool() -> MCPToolset:
+    return MCPToolset(
+        connection_params=StreamableHTTPConnectionParams(
+            url=CATALOG_MCP_URL,
+            timeout=30.0,
+        ),
+    )
 
-PromiseMCP_Tool = MCPToolset(
-    connection_params=StreamableHTTPConnectionParams(
-        url=PROMISE_MCP_URL,
-        timeout=30.0,
-    ),
-)
 
-CommerceMCP_Tool = MCPToolset(
-    connection_params=StreamableHTTPConnectionParams(
-        url=COMMERCE_MCP_URL,
-        timeout=30.0,
-    ),
-)
+def make_promise_mcp_tool() -> MCPToolset:
+    return MCPToolset(
+        connection_params=StreamableHTTPConnectionParams(
+            url=PROMISE_MCP_URL,
+            timeout=30.0,
+        ),
+    )
+
+
+def make_commerce_mcp_tool() -> MCPToolset:
+    return MCPToolset(
+        connection_params=StreamableHTTPConnectionParams(
+            url=COMMERCE_MCP_URL,
+            timeout=30.0,
+        ),
+    )
+
+
+# Backward-compatible module singletons
+CatalogMCP_Tool = make_catalog_mcp_tool()
+PromiseMCP_Tool = make_promise_mcp_tool()
+CommerceMCP_Tool = make_commerce_mcp_tool()

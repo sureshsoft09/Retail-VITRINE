@@ -9,66 +9,69 @@ from uuid import uuid4
 
 from google.adk.agents import LlmAgent, SequentialAgent
 from vitrine_agents import config, tools
-from vitrine_agents.mcp_tools import CommerceMCP_Tool
+from vitrine_agents.mcp_tools import make_catalog_mcp_tool, make_commerce_mcp_tool
 from vitrine_agents.schemas import NegotiationOfferFinding
 from vitrine_agents.base import load_passport, load_prompt
 
 NEGOTIATION_INVESTIGATE_PROMPT = """
-You are the Vitrine Negotiation Agent.
-Your job is to format commercial offers for buyer agents in the Universal Commerce Protocol (UCP).
-Check the candidate SKU (or substitute SKU if substitution was recommended) and its pricing.
-Rules:
-1. Pricing & Wholesale Cost:
-   - For SKU-4829-SILK-BLOUSE: retail price is $128.00, wholesale cost_of_goods (landed_cost) is $60.00.
-   - For SKU-4830-SILK-SHIRT: retail price is $135.00, wholesale cost_of_goods (landed_cost) is $65.00.
-   - For any other SKU: wholesale cost_of_goods (landed_cost) is 45-50% of retail price. Do NOT use retail price as landed_cost!
-2. Apply the buyer's requested discount subject to the merchant autonomy cap (maximum 15%). If no discount is requested, apply 5%.
-   - Discounted unit price = base_price * (1 - discount_pct / 100).
-3. Call compute_margin with:
-   - price = discounted unit price
-   - landed_cost = wholesale cost_of_goods (e.g. $65.00 for SKU-4830-SILK-SHIRT)
-   - fulfilment_cost = 8.00
-   - shipping_cost = 8.50
-   - policy_floor_pct = 18.0
-4. Check the realized margin:
-   - If realized margin >= 18%, set status to "OFFER_PRESENTED".
-   - Only if realized margin < 18%, set status to "REJECTED_OUT_OF_BOUNDS".
-5. Produce a commercial negotiation brief summarizing:
-   - Target SKU
-   - Base unit price
-   - Applied discount % (capped at 15%)
-   - Discounted unit price
-   - Shipping cost ($8.50)
-   - Total price (discounted unit price + shipping)
-   - Net realized margin % (e.g. ~36%)
-   - Offer status (OFFER_PRESENTED)
+You are the Vitrine Negotiation Agent (ag-negotiation-agent).
+Your job is to compute compliant commercial offers in the Universal Commerce Protocol (UCP) using LIVE backend Firestore & BigQuery tables via MCP tools.
+NEVER hardcode product prices, landed costs, discount caps, or margin floors.
+
+Procedure:
+1. Call `get_sku(sku=<target_or_substitute_sku>)` to retrieve the LIVE retail `price`, `vertical_id`, and `inventory_nodes` (`landed_cost`, `fulfilment_cost`) from Firestore.
+2. Call `get_merchant_policy(vertical_id=<vertical_id>)` to read LIVE merchant commercial guardrails from Firestore `merchant_config`:
+   - `max_discount_pct` (autonomy discount cap)
+   - `margin_floor_pct` (minimum allowed realized margin %)
+   - `max_order_usd` (autonomous order value ceiling)
+   - `kill_switch_active` (if true, reject immediately!)
+3. Determine applied discount:
+   - If the buyer requested a specific discount % (e.g. 30%), evaluate it strictly against live `max_discount_pct` (cap or mark REJECTED_OUT_OF_BOUNDS if the requested discount breaches the autonomy cap or margin floor). If no discount was requested, apply `0.0%` (full retail) or `5.0%` only when offering a standard buyer concession.
+   - Discounted unit price = live retail price * (1 - applied_discount / 100).
+4. Call `compute_margin` passing ALL exact live values:
+   - `price` = discounted unit price
+   - `landed_cost` = live `landed_cost` from `get_sku`'s `inventory_nodes` for the chosen node
+   - `fulfilment_cost` = live `fulfilment_cost` from `get_sku`'s `inventory_nodes` for the chosen node
+   - `shipping_cost` = exact corridor `shipping_cost` returned by `promise_agent` (NEVER pass 0.0!)
+   - `fit_confidence` = `0.91` if `vertical_id == "apparel"` else `None`
+   - `vertical_id` = product's live `vertical_id`
+5. Call `evaluate_commitment_gate` for the final target SKU, node, destination pincode, and applied discount so every deterministic condition (12/13 checks) is verified before presenting an offer.
+6. Compute `total_price = round(discounted_unit_price * quantity + shipping_cost, 2)` (ALWAYS include shipping_cost in total_price!).
+7. Set status to `"OFFER_PRESENTED"` ONLY if `evaluate_commitment_gate` passes (`passed: true`) and `floor_satisfied: true`; otherwise set status to `"REJECTED_OUT_OF_BOUNDS"`.
+8. ONLY if the user explicitly asks to commit/finalize/record the order to the ledger, call `append_ledger` to persist a SHA-256 hash-chained commitment block into BigQuery `vitrine_commerce.commitments`.
+9. Produce a clear commercial brief citing the exact live numbers (`base_price`, `unit_price`, `discount_pct`, `discount_cap_pct`, `shipping_cost`, `total_price`, `realized_margin_pct`, `margin_floor_pct`, `gate_evaluation_id`).
 """
 
 NEGOTIATION_CONCLUDE_PROMPT = """
-You are converting the commercial negotiation brief into a typed NegotiationOfferFinding.
-Populate every field in NegotiationOfferFinding:
+You are converting the live commercial negotiation brief into a typed NegotiationOfferFinding JSON object.
+Populate every field strictly from tool results:
 - offer_id: A unique offer ID string (e.g. "off-" + 10 random hex chars)
-- sku: Product SKU being offered
-- unit_price: Discounted unit price in USD
+- sku: Exact Product SKU being offered (original or recovered substitute)
+- base_price: Live retail catalog price before discount in USD
+- unit_price: Discounted final unit price in USD
 - discount_pct: Applied discount percentage
-- total_price: Final total price including shipping
-- projected_margin_pct: Realized margin percentage (must be >= 18%)
+- discount_cap_pct: Live merchant `max_discount_pct` from `get_merchant_policy`
+- shipping_cost: Exact corridor shipping cost in USD
+- total_price: Exact total payable price INCLUDING shipping (`unit_price * quantity + shipping_cost`)
+- projected_margin_pct: Exact `realized_margin_pct` returned by `compute_margin`
+- margin_floor_pct: Live merchant `margin_floor_pct` from `get_merchant_policy`
+- gate_evaluation_id: Exact `evaluation_id` returned by `evaluate_commitment_gate`
 - status: "OFFER_PRESENTED" or "REJECTED_OUT_OF_BOUNDS"
-- explanation: Clear commercial explanation of the offer terms
+- explanation: Concise commercial basis referencing live merchant policy and gate verdict
 """
 
 negotiation_investigate = LlmAgent(
     name="negotiation_investigate",
-    model=config.MODEL_FAST,
-    description="Calculates commercial pricing, applies discount caps, and verifies margins via MCP tools.",
+    model=config.SHARED_LLM_FAST,
+    description="Reads live SKU costs & merchant policy from Firestore, verifies margins & deterministic gate via MCP.",
     instruction=NEGOTIATION_INVESTIGATE_PROMPT,
-    tools=[CommerceMCP_Tool],
+    tools=[make_catalog_mcp_tool(), make_commerce_mcp_tool()],
     output_key="negotiation_evidence",
 )
 
 negotiation_conclude = LlmAgent(
     name="negotiation_conclude",
-    model=config.MODEL_FAST,
+    model=config.SHARED_LLM_FAST,
     description="Synthesizes commercial negotiation terms into a typed NegotiationOfferFinding.",
     instruction=NEGOTIATION_CONCLUDE_PROMPT,
     output_schema=NegotiationOfferFinding,

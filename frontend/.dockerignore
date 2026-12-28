@@ -1,0 +1,7 @@
+node_modules/
+build/
+dist/
+.firebase/
+firebase_key.json
+*.log
+.git/

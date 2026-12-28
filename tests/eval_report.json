@@ -1,0 +1,50 @@
+{
+  "checks": {
+    "ucp_2026_08_25_conformance": {
+      "passed": true,
+      "transports": [
+        "mcp",
+        "rest",
+        "a2a",
+        "embedded"
+      ],
+      "capabilities_count": 9,
+      "merchant_jwk_kid": "vitrine-merchant-es256"
+    },
+    "product_brain_legibility": {
+      "passed": true,
+      "raw_query_matches": 0,
+      "enriched_query_matches": 2,
+      "reset_pending_skus": 6,
+      "coverage_before_reindex_pct": 71.4,
+      "coverage_after_reindex_pct": 100.0
+    },
+    "multi_vertical_gate": {
+      "passed": true,
+      "apparel_conditions": 12,
+      "apparel_low_fit_blocked": true,
+      "electronics_conditions": 13,
+      "grocery_conditions": 13,
+      "grocery_freshness_substitution_sku": "GROC-2004",
+      "bargain_human_escalation": true,
+      "voice_auth_blocked": true
+    },
+    "ap2_cryptographic_security": {
+      "passed": true,
+      "honest_sdjwt_settled": true,
+      "replay_attack_blocked": true,
+      "amount_tamper_blocked": true,
+      "forged_signature_blocked": true,
+      "ledger_chain_verified": true
+    }
+  },
+  "measured_kpis": {
+    "sample_size_n": 50,
+    "vertical_constraint_parse_accuracy_pct": 100.0,
+    "gate_correctness_pct": 100.0,
+    "critic_defect_catch_rate_pct": 100.0,
+    "false_positive_promise_rate_pct": 0.0,
+    "p50_moment_latency_ms": 0,
+    "p95_moment_latency_ms": 0
+  }
+}

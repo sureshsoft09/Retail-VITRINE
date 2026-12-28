@@ -8,6 +8,8 @@ import { ControlTower } from "./components/ControlTower";
 import { FraudQueue } from "./components/FraudQueue";
 import { GovernanceConsole } from "./components/GovernanceConsole";
 import { VirtualTryOnStudio } from "./components/VirtualTryOnStudio";
+import { MobileShopperAgent } from "./components/MobileShopperAgent";
+import { EmbeddedCheckoutWidget, HostMomentSimulator } from "./components/EmbeddedCheckoutSurface";
 import { useVitrineStore } from "./store";
 import { api } from "./api";
 import {
@@ -22,10 +24,25 @@ import {
 } from "lucide-react";
 
 export default function App() {
+  const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+
+  // Standalone Moment Commerce Surfaces (/shopper, /moment, /embed/checkout/:id, /embed-demo)
+  if (pathname === "/shopper" || pathname === "/moment") {
+    return <MobileShopperAgent />;
+  }
+  if (pathname.startsWith("/embed/checkout/")) {
+    const checkoutId = pathname.replace("/embed/checkout/", "").split("/")[0];
+    return <EmbeddedCheckoutWidget checkoutId={checkoutId} />;
+  }
+  if (pathname === "/embed-demo") {
+    return <HostMomentSimulator />;
+  }
+
   const [activeTab, setActiveTab] = useState<NavTab>("tower");
   const {
     killSwitchActive,
     setKillSwitchActive,
+    setPolicySliders,
     productHubSection,
     setProductHubSection,
     maxOrderUSD,
@@ -36,7 +53,7 @@ export default function App() {
   } = useVitrineStore();
 
   useEffect(() => {
-    // Pre-load immutable commitment records from BigQuery on application startup
+    // Pre-load immutable commitment records from BigQuery & live policy from Firestore
     api
       .getLedger()
       .then((records) => {
@@ -47,7 +64,23 @@ export default function App() {
       .catch((err) => {
         console.warn("Could not load initial ledger from BigQuery:", err);
       });
-  }, [setLedgerCommitments]);
+
+    api
+      .getAutonomyPolicy()
+      .then((cfg) => {
+        if (cfg) {
+          setPolicySliders({
+            maxOrderUSD: cfg.max_order_usd ?? 250,
+            discountCapPct: cfg.max_discount_pct ?? 15,
+            marginFloorPct: cfg.margin_floor_pct ?? 18,
+          });
+          if (typeof cfg.kill_switch_active === "boolean") {
+            setKillSwitchActive(cfg.kill_switch_active);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [setLedgerCommitments, setPolicySliders, setKillSwitchActive]);
 
   const quarantinedCount = fraudRecords.filter(
     (r) => r.status === "QUARANTINED"

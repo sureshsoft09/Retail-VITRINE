@@ -22,10 +22,10 @@ export const GateChecklist: React.FC<GateChecklistProps> = ({
           </div>
           <div>
             <h3 className="font-bold text-lg text-white tracking-tight">
-              The 11-Condition Commitment Gate
+              The {conditions.length}-Condition Configurable Commitment Gate
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Deterministic invariant screening evaluated before any AP2 financial commitment.
+              11 core invariants + pluggable vertical condition pack evaluated deterministically before AP2 commitment.
             </p>
           </div>
         </div>
@@ -38,7 +38,9 @@ export const GateChecklist: React.FC<GateChecklistProps> = ({
                 : "bg-rose-950 text-rose-300 border border-rose-700"
             }`}
           >
-            {passed ? "✓ ALL 11 CONDITIONS PASSED — AUTONOMOUS COMMIT ALLOWED" : "⛔ GATE BLOCKED — INVARIANT VIOLATION"}
+            {passed
+              ? `✓ ALL ${conditions.length} CONDITIONS PASSED — AUTONOMOUS COMMIT ALLOWED`
+              : "⛔ GATE BLOCKED — INVARIANT VIOLATION"}
           </span>
         </div>
       </div>

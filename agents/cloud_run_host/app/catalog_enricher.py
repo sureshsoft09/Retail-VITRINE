@@ -26,8 +26,8 @@ class CatalogEnricherAgent:
         dataset: Optional[str] = None,
         connection_id: str = "us-central1.gemini_conn",
     ):
-        self.project_id = project_id or os.environ.get("PROJECT_ID", "gcp-aibuildercup-project")
-        self.dataset = dataset or os.environ.get("BQ_DATASET", "vitrine_dataset")
+        self.project_id = project_id or os.environ.get("PROJECT_ID") or os.environ.get("GCP_PROJECT_ID", "commerceagentathonproj")
+        self.dataset = dataset or os.environ.get("BQ_DATASET", "vitrine_commerce")
         self.connection_id = connection_id
 
     def build_ai_generate_sql(self, table_name: Optional[str] = None, batch_size: int = 50) -> str:

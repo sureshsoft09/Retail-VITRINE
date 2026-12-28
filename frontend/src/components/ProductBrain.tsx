@@ -1,403 +1,330 @@
-import React, { useState, useEffect } from "react";
-import { Sparkles, Image, FileText, CheckCircle, Search, RefreshCw, Eye, Database, AlertCircle } from "lucide-react";
-import { Product } from "../types";
+import React, { useEffect, useState } from "react";
+import {
+  Sparkles,
+  Search,
+  RefreshCw,
+  RotateCcw,
+  CheckCircle2,
+  AlertCircle,
+  Database,
+  Layers,
+} from "lucide-react";
 import { api } from "../api";
 
 export const ProductBrain: React.FC = () => {
+  const [vertical, setVertical] = useState<string>("all");
   const [mode, setMode] = useState<"raw" | "enriched">("enriched");
-  const [searchQuery, setSearchQuery] = useState("Mulberry Silk");
-  const [coveragePct, setCoveragePct] = useState(94);
-  const [isSearching, setIsSearching] = useState(false);
-  const [isEnriching, setIsEnriching] = useState(false);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [products, setProducts] = useState<any[]>([]);
+  const [selected, setSelected] = useState<any | null>(null);
+  const [coverage, setCoverage] = useState<any>({ total_skus: 0, enriched_skus: 0, raw_pending_skus: 0, coverage_pct: 0 });
 
-  // Initial products baseline
-  const sampleProducts: Product[] = [
-    {
-      sku: "SKU-4829-SILK-BLOUSE",
-      title: "Ladies Evening Top - Cream",
-      description: "Elegant formal shirt for special occasions. See label for care details.",
-      price: 128.00,
-      category: "Womenswear",
-      raw_attributes: {
-        color: "Cream",
-        department: "Womens",
-        fabric_composition: "— not captured",
-        sleeve_length: "— not captured",
-        care_instructions: "— not captured",
-      },
-      enriched_attributes: {
-        fabric_composition: {
-          value: "100% Mulberry Silk",
-          confidence: 0.96,
-          provenance: "EXTRACTED_FROM_IMAGE",
-          source_uri: "gs://vitrine-media/sku-4829-care-label.jpg",
-        },
-        sleeve_length: {
-          value: "French Cuffs",
-          confidence: 0.92,
-          provenance: "EXTRACTED_FROM_IMAGE",
-          source_uri: "gs://vitrine-media/sku-4829-front.jpg",
-        },
-        care_instructions: {
-          value: "Dry Clean Only",
-          confidence: 0.95,
-          provenance: "EXTRACTED_FROM_IMAGE",
-          source_uri: "gs://vitrine-media/sku-4829-care-label.jpg",
-        },
-      },
-    },
-    {
-      sku: "SKU-4830-SILK-SHIRT",
-      title: "Tailored Button-Down Blouse",
-      description: "Pure silk women's classic long sleeve shirt.",
-      price: 135.00,
-      category: "Womenswear",
-      raw_attributes: {
-        color: "Ivory",
-        department: "Womens",
-        fabric_composition: "Silk",
-        sleeve_length: "— not captured",
-        fit: "— not captured",
-      },
-      enriched_attributes: {
-        fabric_composition: {
-          value: "100% Mulberry Silk",
-          confidence: 0.98,
-          provenance: "DOCAI_SPEC_SHEET",
-          source_uri: "gs://vitrine-docs/spec-sheet-4830.pdf",
-        },
-        sleeve_length: {
-          value: "French Cuffs",
-          confidence: 0.94,
-          provenance: "EXTRACTED_FROM_IMAGE",
-          source_uri: "gs://vitrine-media/sku-4830-cuff.jpg",
-        },
-        fit: {
-          value: "Tailored Regular",
-          confidence: 0.89,
-          provenance: "INFERRED_FROM_ANALOGUES",
-          source_uri: "analogues:silhouette_cluster_9",
-        },
-      },
-    },
-    {
-      sku: "SKU-2104-COTTON-SHIRT",
-      title: "Essential Poplin Work Shirt",
-      description: "Crisp cotton standard button-up shirt.",
-      price: 68.00,
-      category: "Womenswear",
-      raw_attributes: {
-        color: "White",
-        department: "Womens",
-        fabric_composition: "100% Cotton",
-        sleeve_length: "Button Cuff",
-        care_instructions: "Machine Wash Cold",
-      },
-      enriched_attributes: {
-        fabric_composition: {
-          value: "100% Cotton Poplin",
-          confidence: 0.99,
-          provenance: "CATALOG_SPEC",
-          source_uri: "gs://vitrine-media/sku-2104.jpg",
-        },
-        sleeve_length: {
-          value: "Standard Barrel Cuffs",
-          confidence: 0.98,
-          provenance: "EXTRACTED_FROM_IMAGE",
-          source_uri: "gs://vitrine-media/sku-2104-cuff.jpg",
-        },
-      },
-    },
-  ];
+  const [loading, setLoading] = useState(false);
+  const [reindexing, setReindexing] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [banner, setBanner] = useState<string | null>(null);
 
-  // Perform BigQuery Catalog Search
-  const fetchLiveProducts = async () => {
-    setIsSearching(true);
+  const loadCatalog = async (v: string = vertical, q: string = searchQuery, m: "raw" | "enriched" = mode) => {
+    setLoading(true);
     try {
-      const data = await api.searchCatalogue(searchQuery, mode);
-      if (data && data.results && data.results.length > 0) {
-        setProducts(data.results);
+      if (q.trim()) {
+        const res = await api.searchCatalogue(q.trim(), m);
+        const filtered = v === "all" ? res.results || [] : (res.results || []).filter((p: any) => p.vertical_id === v);
+        setProducts(filtered);
+        if ((res as any).coverage_summary) setCoverage((res as any).coverage_summary);
+        setSelected(filtered[0] || null);
       } else {
-        // Filter sample products locally if query returned empty
-        filterSampleProducts();
+        const res = await api.listCatalogProducts(v);
+        setProducts(res.products || []);
+        if (res.coverage_summary) setCoverage(res.coverage_summary);
+        setSelected((res.products || [])[0] || null);
       }
-    } catch {
-      filterSampleProducts();
+    } catch (err) {
+      console.error("Failed to load Product Brain catalog:", err);
     } finally {
-      setIsSearching(false);
+      setLoading(false);
     }
-  };
-
-  const filterSampleProducts = () => {
-    const q = searchQuery.toLowerCase().trim();
-    if (!q) {
-      setProducts(sampleProducts);
-      return;
-    }
-    const filtered = sampleProducts.filter((p) => {
-      if (mode === "raw") {
-        return (
-          p.title.toLowerCase().includes(q) ||
-          Object.entries(p.raw_attributes).some(
-            ([_, v]) => v !== "— not captured" && v.toLowerCase().includes(q)
-          )
-        );
-      } else {
-        return (
-          p.title.toLowerCase().includes(q) ||
-          Object.values(p.enriched_attributes).some((attr) =>
-            attr.value.toLowerCase().includes(q)
-          )
-        );
-      }
-    });
-    setProducts(filtered);
   };
 
   useEffect(() => {
-    fetchLiveProducts();
-  }, [mode]);
+    loadCatalog(vertical, searchQuery, mode);
+  }, [vertical, mode]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    fetchLiveProducts();
+  const handleResetArrivals = async () => {
+    setResetting(true);
+    setBanner(null);
+    try {
+      const res = await api.resetDemoArrivals();
+      setBanner(
+        `Reset ${res.reset_count} new-arrival SKUs (${(res.reset_skus || []).join(", ")}) to RAW_PENDING — coverage now ${res.coverage_summary?.coverage_pct}%. Click 'Re-Index via Gemini Vision' to watch live extraction!`
+      );
+      await loadCatalog(vertical, "", mode);
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const handleReindexPending = async () => {
+    setReindexing(true);
+    setBanner(null);
+    try {
+      const res = await api.reindexCatalog();
+      setBanner(
+        `Re-indexed ${res.processed_count} SKUs via Gemini 2.5 Flash Vision! Catalog coverage jumped ${res.before_coverage_pct}% → ${res.after_coverage_pct}% (+${res.coverage_delta_pct}%).`
+      );
+      await loadCatalog(vertical, "", mode);
+    } finally {
+      setReindexing(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* Top Banner: Coverage Bar & Mode Switcher */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      {/* Header & Live Re-Index Controls */}
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <Sparkles className="w-5 h-5 text-indigo-400" />
-            <h2 className="text-xl font-bold text-white tracking-tight">Product Brain: Multimodal Attribute Proof</h2>
+            <h2 className="text-xl font-bold text-white tracking-tight">
+              Product Brain: Multi-Vertical Multimodal Legibility Engine
+            </h2>
+            <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-700/70">
+              {coverage.enriched_skus}/{coverage.total_skus} ENRICHED ({coverage.coverage_pct}%)
+            </span>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            BigQuery <code className="text-amber-300 font-mono font-bold">AI.GENERATE</code> multimodal pipeline (us-central1) turns unsearchable supplier text and care-label images into high-confidence structured attributes.
+            21 curated products across Apparel, Electronics & Quick-Commerce Grocery. Reset new inventory arrivals and trigger live Gemini 2.5 Flash Vision extraction with provenance.
           </p>
         </div>
 
-        {/* Coverage score & action */}
-        <div className="flex items-center gap-5">
-          <div className="text-right">
-            <span className="text-xs text-slate-400 block font-medium">Attribute Coverage</span>
-            <span className="text-2xl font-bold font-mono text-emerald-400">{coveragePct}%</span>
-          </div>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
-            onClick={async () => {
-              setIsEnriching(true);
-              try {
-                await api.triggerCatalogueEnrichment();
-                setCoveragePct(98);
-                fetchLiveProducts();
-              } catch (err) {
-                console.error("Enrichment error:", err);
-              } finally {
-                setIsEnriching(false);
-              }
-            }}
-            disabled={isEnriching}
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2.5 rounded-lg text-xs font-mono font-bold shadow-lg shadow-indigo-600/30 transition-all"
+            onClick={handleResetArrivals}
+            disabled={resetting}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-700/50 text-xs font-mono font-bold transition-all"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isEnriching ? "animate-spin" : ""}`} />
-            {isEnriching ? "Enriching via Gemini..." : "Re-index Multimodal Brain"}
+            <RotateCcw className={`w-3.5 h-3.5 ${resetting ? "animate-spin" : ""}`} />
+            Simulate New Arrivals (Reset)
+          </button>
+
+          <button
+            onClick={handleReindexPending}
+            disabled={reindexing}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-mono font-bold shadow-lg shadow-indigo-900/40 transition-all"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${reindexing ? "animate-spin" : ""}`} />
+            {reindexing ? "Extracting via Gemini Vision..." : `Re-Index Pending (${coverage.raw_pending_skus})`}
           </button>
         </div>
       </div>
 
-      {/* Interactive Search & Mode Controls */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col md:flex-row items-center justify-between gap-4">
-        {/* Search Bar */}
-        <form onSubmit={handleSearchSubmit} className="relative flex-1 w-full flex gap-2.5">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+      {banner && (
+        <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-700/70 text-emerald-200 font-mono text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{banner}</span>
+        </div>
+      )}
+
+      {/* Search Bar + Vertical Filter Tabs + Raw/Enriched Toggle */}
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-lg flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
+          {[
+            { id: "all", label: "All Verticals" },
+            { id: "apparel", label: "Apparel" },
+            { id: "electronics", label: "Electronics" },
+            { id: "grocery_qcommerce", label: "Quick-Commerce" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setVertical(tab.id)}
+              className={`px-3 py-1.5 rounded-lg border font-bold transition-all ${
+                vertical === tab.id
+                  ? "bg-indigo-600 text-white border-indigo-500"
+                  : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 flex-1 lg:max-w-lg">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by care label, material, or cuff style (e.g. Mulberry Silk, French Cuffs)..."
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg pl-9 pr-4 py-2.5 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 shadow-inner"
+              onKeyDown={(e) => e.key === "Enter" && loadCatalog(vertical, searchQuery, mode)}
+              placeholder="Try: 'Mulberry Silk', '100W GaN', 'Gluten-Free'..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
             />
           </div>
-          <button
-            type="submit"
-            className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono text-xs px-4 py-2.5 rounded-lg border border-slate-700 flex items-center gap-2 transition-all font-semibold"
-          >
-            <Database className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Search BigQuery</span>
-          </button>
-        </form>
-
-        {/* View Mode Toggle */}
-        <div className="flex items-center gap-1.5 bg-slate-950 p-1.5 rounded-lg border border-slate-800 shrink-0">
-          <button
-            onClick={() => setMode("raw")}
-            className={`px-3 py-1.5 rounded-md text-xs font-mono transition-all font-medium ${
-              mode === "raw"
-                ? "bg-rose-950 text-rose-300 font-bold border border-rose-800 shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Raw Catalog Mode
-          </button>
-          <button
-            onClick={() => setMode("enriched")}
-            className={`px-3 py-1.5 rounded-md text-xs font-mono transition-all font-medium ${
-              mode === "enriched"
-                ? "bg-emerald-950 text-emerald-300 font-bold border border-emerald-800 shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            ✨ Enriched (Gemini Vision)
-          </button>
-        </div>
-      </div>
-
-      {/* Mode Explanation Callout */}
-      {mode === "raw" ? (
-        <div className="p-3.5 bg-rose-950/40 border border-rose-800/80 rounded-xl text-xs font-mono text-rose-200 flex items-center gap-2.5">
-          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-          <span>
-            <strong>Raw Catalog View:</strong> Legacy supplier text missing uncaptured sleeve cuts and garment care tags. Searches for <em>French Cuffs</em> fail zero-shot.
-          </span>
-        </div>
-      ) : (
-        <div className="p-3.5 bg-emerald-950/40 border border-emerald-800/80 rounded-xl text-xs font-mono text-emerald-200 flex items-center gap-2.5">
-          <Sparkles className="w-4 h-4 shrink-0 text-amber-300" />
-          <span>
-            <strong>Enriched Multimodal Brain:</strong> Gemini 2.5 Flash Vision extracts fine-grained fiber percentages and cuff tailoring with visual provenance links directly from GCS media.
-          </span>
-        </div>
-      )}
-
-      {/* Product Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {products.map((p) => {
-          const isEnrichedMode = mode === "enriched";
-          return (
-            <div
-              key={p.sku}
-              className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-xl flex flex-col justify-between hover:border-slate-700 transition-all duration-150"
+          <div className="flex rounded-lg overflow-hidden border border-slate-800 font-mono text-xs">
+            <button
+              onClick={() => setMode("raw")}
+              className={`px-3 py-2 font-bold ${mode === "raw" ? "bg-rose-600 text-white" : "bg-slate-950 text-slate-400"}`}
             >
-              <div>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <span className="text-[11px] font-mono text-indigo-400 font-bold block">{p.sku}</span>
-                    <h3 className="font-bold text-base text-white mt-0.5">{p.title}</h3>
-                  </div>
-                  <span className="text-sm font-mono font-bold text-emerald-400 bg-slate-950 px-2.5 py-1 rounded border border-slate-800 shadow-inner">
-                    ${p.price.toFixed(2)}
-                  </span>
-                </div>
-
-                <p className="text-xs text-slate-300 mt-2.5 leading-relaxed line-clamp-2">{p.description}</p>
-
-                {/* Attributes Section */}
-                <div className="mt-4 pt-3 border-t border-slate-800 space-y-2 font-mono text-xs">
-                  <div className="text-[11px] uppercase tracking-wider text-slate-400 font-bold flex items-center justify-between">
-                    <span>{isEnrichedMode ? "Enriched Multimodal Attributes" : "Raw Supplier Attributes"}</span>
-                    {isEnrichedMode && <span className="text-emerald-400 font-bold">✓ Gemini Provenance</span>}
-                  </div>
-
-                  {isEnrichedMode ? (
-                    <div className="space-y-2 mt-2">
-                      {Object.entries(p.enriched_attributes).map(([k, attr]) => (
-                        <div
-                          key={k}
-                          className="bg-slate-950 p-2.5 rounded-lg border border-slate-800 space-y-1 shadow-inner"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-400 capitalize">{k.replace("_", " ")}:</span>
-                            <span className="text-emerald-300 font-bold">{attr.value}</span>
-                          </div>
-                          <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
-                            <span className="text-slate-400">Conf: {(attr.confidence * 100).toFixed(0)}%</span>
-                            <span className="truncate max-w-[150px] text-slate-400" title={attr.source_uri}>
-                              {attr.source_uri?.split("/").pop()}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5 mt-2">
-                      {Object.entries(p.raw_attributes).map(([k, v]) => (
-                        <div key={k} className="flex items-center justify-between text-[11px]">
-                          <span className="text-slate-400 capitalize">{k.replace("_", " ")}:</span>
-                          <span className={v.includes("—") ? "text-rose-400 italic" : "text-slate-200 font-medium"}>
-                            {v}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <button
-                onClick={() => setSelectedProduct(p)}
-                className="mt-5 w-full flex items-center justify-center gap-2 bg-slate-950 hover:bg-slate-800 text-slate-200 py-2.5 rounded-lg text-xs font-mono border border-slate-800 transition-colors font-medium shadow-sm"
-              >
-                <Eye className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Inspect Visual Provenance</span>
-              </button>
-            </div>
-          );
-        })}
+              Raw
+            </button>
+            <button
+              onClick={() => setMode("enriched")}
+              className={`px-3 py-2 font-bold ${mode === "enriched" ? "bg-emerald-600 text-white" : "bg-slate-950 text-slate-400"}`}
+            >
+              Enriched
+            </button>
+          </div>
+          <button
+            onClick={() => loadCatalog(vertical, searchQuery, mode)}
+            className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-mono font-bold"
+          >
+            Search
+          </button>
+        </div>
       </div>
 
-      {/* Visual Provenance Lightbox Modal */}
-      {selectedProduct && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl relative">
-            <div className="flex items-start justify-between pb-3 border-b border-slate-800">
-              <div>
-                <span className="text-xs font-mono text-indigo-400 font-bold">{selectedProduct.sku}</span>
-                <h3 className="text-lg font-bold text-white">{selectedProduct.title}</h3>
-              </div>
-              <button
-                onClick={() => setSelectedProduct(null)}
-                className="text-slate-400 hover:text-white font-mono text-xs px-2.5 py-1 bg-slate-800 rounded-md border border-slate-700 transition-colors"
-              >
-                ✕ Close
-              </button>
+      {/* Product Grid + Before/After Provenance Inspector */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-h-[620px] overflow-y-auto pr-1">
+          {loading ? (
+            <div className="col-span-2 py-12 text-center text-xs font-mono text-slate-400">
+              Loading multi-vertical catalog...
             </div>
-
-            <div className="space-y-3 font-mono text-xs">
-              <span className="text-slate-400 uppercase tracking-wider block font-bold text-[11px]">
-                Ground Truth Evidence Extracted by Gemini Vision
-              </span>
-
-              {Object.entries(selectedProduct.enriched_attributes).map(([k, attr]) => (
-                <div key={k} className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5 shadow-inner">
-                  <div className="flex justify-between items-center">
-                    <span className="text-amber-300 font-bold uppercase">{k.replace("_", " ")}</span>
-                    <span className="bg-emerald-950 text-emerald-300 text-[10px] px-2 py-0.5 rounded font-bold border border-emerald-800">
-                      {(attr.confidence * 100).toFixed(0)}% Confidence
+          ) : products.length === 0 ? (
+            <div className="col-span-2 p-8 rounded-xl bg-slate-900 border border-rose-800/60 text-center space-y-2">
+              <AlertCircle className="w-6 h-6 text-rose-400 mx-auto" />
+              <p className="text-sm font-bold text-white">0 Matches Found ({mode.toUpperCase()} Mode)</p>
+              <p className="text-xs text-slate-400">
+                {mode === "raw"
+                  ? "Raw supplier descriptions lack deep attributes — switch to 'Enriched' to prove legibility lift!"
+                  : "Zero-match agent query logged automatically to Assortment-Gap Intelligence in BigQuery."}
+              </p>
+            </div>
+          ) : (
+            products.map((p) => {
+              const isSelected = selected?.sku === p.sku;
+              const isPending = p.indexing_status === "RAW_PENDING";
+              return (
+                <div
+                  key={p.sku}
+                  onClick={() => setSelected(p)}
+                  className={`rounded-xl border overflow-hidden cursor-pointer transition-all bg-slate-900 flex flex-col ${
+                    isSelected ? "border-indigo-500 ring-1 ring-indigo-500/40" : "border-slate-800 hover:border-slate-700"
+                  }`}
+                >
+                  <div className="h-32 bg-slate-950 relative overflow-hidden">
+                    <img
+                      src={api.getProductImageUrl(p.image_url, p.sku)}
+                      alt={p.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <span
+                      className={`absolute top-2 right-2 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                        isPending
+                          ? "bg-amber-950/90 text-amber-300 border-amber-600/70"
+                          : "bg-emerald-950/90 text-emerald-300 border-emerald-600/70"
+                      }`}
+                    >
+                      {isPending ? "NEW ARRIVAL · RAW" : "ENRICHED"}
                     </span>
                   </div>
-                  <div className="text-white text-sm font-semibold">{attr.value}</div>
-                  <div className="text-[11px] text-slate-400 pt-1.5 border-t border-slate-800/80 flex justify-between">
-                    <span>Provenance: {attr.provenance}</span>
-                    <span className="text-indigo-400 font-mono truncate max-w-[200px]">{attr.source_uri}</span>
+                  <div className="p-3 space-y-1 flex-1 flex flex-col justify-between">
+                    <div>
+                      <span className="text-[10px] font-mono text-indigo-400 uppercase font-bold">
+                        {p.vertical_id} · {p.sku}
+                      </span>
+                      <h3 className="text-xs font-bold text-white line-clamp-2 mt-0.5">{p.title}</h3>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 font-mono text-xs">
+                      <span className="text-emerald-400 font-bold">${Number(p.price).toFixed(2)}</span>
+                      <span className="text-[10px] text-slate-400">
+                        {Object.keys(p.enriched_attributes || {}).length} attrs
+                      </span>
+                    </div>
                   </div>
                 </div>
-              ))}
-            </div>
-
-            <div className="pt-2 flex justify-end">
-              <button
-                onClick={() => setSelectedProduct(null)}
-                className="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded-lg font-mono text-xs font-bold transition-colors shadow-md shadow-indigo-600/30"
-              >
-                Done
-              </button>
-            </div>
-          </div>
+              );
+            })
+          )}
         </div>
-      )}
+
+        {/* Before / After Attribute Provenance Inspector */}
+        <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-xl space-y-4">
+          {selected ? (
+            <>
+              <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-800">
+                <div>
+                  <span className="text-[10px] font-mono text-indigo-400 font-bold uppercase">
+                    {selected.vertical_id} · {selected.sku}
+                  </span>
+                  <h3 className="text-base font-bold text-white">{selected.title}</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">{selected.description}</p>
+                </div>
+                <span className="font-mono font-extrabold text-emerald-400 text-base">
+                  ${Number(selected.price).toFixed(2)}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-[11px] font-mono uppercase text-slate-400 font-bold flex items-center gap-1.5">
+                  <Database className="w-3.5 h-3.5 text-rose-400" /> Raw Supplier Attributes (Before)
+                </span>
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs space-y-1.5">
+                  {Object.entries(selected.raw_attributes || {}).map(([k, v]) => (
+                    <div key={k} className="flex justify-between gap-2">
+                      <span className="text-slate-400">{k}</span>
+                      <span className={String(v).includes("not captured") ? "text-rose-400 italic" : "text-slate-200"}>
+                        {String(v)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-[11px] font-mono uppercase text-emerald-400 font-bold flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5" /> Gemini Vision Extracted Attributes (After)
+                </span>
+                {Object.keys(selected.enriched_attributes || {}).length === 0 ? (
+                  <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-700/50 text-xs font-mono text-amber-200 space-y-2">
+                    <p>Pending multimodal indexing! Click below to extract attributes from this SKU's GCS image right now.</p>
+                    <button
+                      onClick={async () => {
+                        setReindexing(true);
+                        await api.reindexCatalog([selected.sku]);
+                        setReindexing(false);
+                        await loadCatalog(vertical, searchQuery, mode);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold"
+                    >
+                      Extract Attributes for {selected.sku}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {Object.entries(selected.enriched_attributes || {}).map(([k, v]: [string, any]) => (
+                      <div key={k} className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-800/50 font-mono text-xs space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-emerald-300 font-bold">{k}</span>
+                          <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/60">
+                            {Math.round((v.confidence || 0.94) * 100)}% · {v.provenance || "EXTRACTED"}
+                          </span>
+                        </div>
+                        <div className="text-white font-sans font-semibold">{v.value}</div>
+                        {v.source_uri && <div className="text-[10px] text-slate-400 truncate">Source: {v.source_uri}</div>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="py-16 text-center text-xs font-mono text-slate-500">
+              Select a product card to inspect before/after provenance.
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 };

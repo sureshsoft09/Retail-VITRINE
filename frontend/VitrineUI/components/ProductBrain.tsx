@@ -15,6 +15,8 @@ import {
   BookOpen,
   Check,
   X,
+  RotateCcw,
+  RefreshCw,
 } from "lucide-react";
 import { api } from "../api";
 import { Product } from "../types";
@@ -169,15 +171,50 @@ const FALLBACK_CATALOG: Product[] = [
 export const ProductBrain: React.FC = () => {
   const { brainMode, setBrainMode } = useVitrineStore();
 
-  const [products, setProducts] = useState<Product[]>(FALLBACK_CATALOG);
-  const [selectedSku, setSelectedSku] = useState<string>(
-    "SKU-4829-SILK-BLOUSE"
-  );
+  const [products, setProducts] = useState<any[]>(FALLBACK_CATALOG);
+  const [coverageSummary, setCoverageSummary] = useState<any | null>(null);
+  const [activeVertical, setActiveVertical] = useState<"all" | "apparel" | "electronics" | "grocery_qcommerce">("all");
+  const [selectedSku, setSelectedSku] = useState<string>("SKU-4829-SILK-BLOUSE");
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [enriching, setEnriching] = useState(false);
-  const [searchQuery, setSearchQuery] = useState(
-    "Ivory breathable silk top, Size M (21 in chest), verified care instructions"
-  );
+  const [resetting, setResetting] = useState(false);
+  const [actionBanner, setActionBanner] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("Mulberry Silk");
+  const [liveSearchStats, setLiveSearchStats] = useState<{ raw: number; enriched: number; matchedSkus: string[] }>({
+    raw: 0,
+    enriched: 2,
+    matchedSkus: ["SKU-4829-SILK-BLOUSE", "SKU-4830-SILK-SHIRT"],
+  });
+
+  const loadCatalogProducts = async (vertical: string = activeVertical) => {
+    try {
+      const res = await api.listCatalogProducts(vertical);
+      if (res && Array.isArray(res.products) && res.products.length > 0) {
+        setProducts(res.products);
+        setCoverageSummary(res.coverage_summary || null);
+      }
+    } catch {
+      // keep fallback
+    }
+  };
+
+  const runLiveSearchBenchmark = async (q: string = searchQuery) => {
+    const cleaned = q.trim();
+    if (!cleaned) return;
+    try {
+      const [rawRes, enrRes] = await Promise.all([
+        api.searchCatalogue(cleaned, "raw"),
+        api.searchCatalogue(cleaned, "enriched"),
+      ]);
+      setLiveSearchStats({
+        raw: rawRes.total_results ?? 0,
+        enriched: enrRes.total_results ?? 0,
+        matchedSkus: (enrRes.results || []).slice(0, 4).map((p: any) => p.sku),
+      });
+    } catch {
+      // graceful
+    }
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -188,40 +225,56 @@ export const ProductBrain: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    let mounted = true;
-    api
-      .getProducts()
-      .then((res) => {
-        if (mounted && Array.isArray(res) && res.length > 0) {
-          setProducts(res);
-        }
-      })
-      .catch(() => {
-        // use fallback
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    loadCatalogProducts(activeVertical);
+  }, [activeVertical]);
+
+  useEffect(() => {
+    runLiveSearchBenchmark(searchQuery);
+  }, [searchQuery, brainMode]);
 
   const activeProduct =
-    products.find((p) => p.sku === selectedSku) || FALLBACK_CATALOG[0];
+    products.find((p) => p.sku === selectedSku) || products[0] || FALLBACK_CATALOG[0];
+
+  const handleResetArrivals = async () => {
+    setResetting(true);
+    setActionBanner(null);
+    try {
+      const res = await api.resetDemoArrivals();
+      setCoverageSummary(res.coverage_summary || null);
+      setActionBanner(
+        `Simulated ${res.reset_count} new unindexed arrivals (${(res.reset_skus || []).join(", ")}) back to RAW_PENDING in Firestore. Click "Re-Index Pending" to extract attributes live.`
+      );
+      await loadCatalogProducts(activeVertical);
+      await runLiveSearchBenchmark(searchQuery);
+    } catch (err: any) {
+      setActionBanner(`Reset failed: ${err.message}`);
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const handleReindexPending = async () => {
+    setEnriching(true);
+    setActionBanner(null);
+    try {
+      const res = await api.reindexCatalog();
+      setCoverageSummary(res.coverage_summary || null);
+      setBrainMode("enriched");
+      setActionBanner(
+        `Gemini Vision Re-Index complete: enriched ${res.reindexed_count ?? 0} pending SKU(s) -> Catalog coverage is now ${res.coverage_summary?.coverage_pct ?? 100}% across Firestore & BigQuery.`
+      );
+      await loadCatalogProducts(activeVertical);
+      await runLiveSearchBenchmark(searchQuery);
+    } catch (err: any) {
+      setActionBanner(`Re-index failed: ${err.message}`);
+    } finally {
+      setEnriching(false);
+    }
+  };
 
   const handleEnhanceCatalog = async () => {
-    setEnriching(true);
-    try {
-      await Promise.allSettled([
-        api.triggerCatalogueEnrichment([activeProduct.sku]),
-        api.enrichProduct(activeProduct.sku),
-      ]);
-    } catch {
-      // fallback deterministic
-    } finally {
-      setTimeout(() => {
-        setBrainMode("enriched");
-        setEnriching(false);
-      }, 450);
-    }
+    setBrainMode("enriched");
+    await handleReindexPending();
   };
 
   const isEnriched = brainMode === "enriched";
@@ -283,39 +336,68 @@ export const ProductBrain: React.FC = () => {
             </p>
           </div>
 
-          {/* Toggle Between Raw Catalog & Product Brain Enriched */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {/* Toggle Between Raw Catalog & Product Brain Enriched + Live Reset / Re-Index */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <div className="inline-flex rounded-xl bg-ivory-100 p-1 border border-ivory-300">
               <button
                 onClick={() => setBrainMode("raw")}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                   !isEnriched
                     ? "bg-white text-ink-900 shadow-xs border border-ivory-300"
                     : "text-ink-600 hover:text-ink-900"
                 }`}
               >
                 <EyeOff className="w-3.5 h-3.5 text-gold-600" />
-                <span>Raw Supplier Feed (41%)</span>
+                <span>Raw Feed</span>
               </button>
               <button
-                onClick={handleEnhanceCatalog}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                onClick={() => setBrainMode("enriched")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                   isEnriched
                     ? "bg-[#7B2D53] text-white shadow-xs"
                     : "text-berry-800 hover:bg-berry-50"
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>
-                  {enriching
-                    ? "Enriching Product Brain..."
-                    : "Product Brain Enriched (92%)"}
-                </span>
+                <span>Enriched ({coverageSummary?.coverage_pct ?? 71.4}%)</span>
               </button>
             </div>
 
+            <button
+              onClick={handleResetArrivals}
+              disabled={resetting}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-ivory-100 text-ink-800 border border-ivory-300 text-xs font-bold transition-all cursor-pointer disabled:opacity-60"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 text-gold-700 ${resetting ? "animate-spin" : ""}`} />
+              <span>{resetting ? "Resetting..." : "Simulate New Arrivals (Reset)"}</span>
+            </button>
+
+            <button
+              onClick={handleReindexPending}
+              disabled={enriching}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2D6A4F] hover:bg-[#1E4D38] text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${enriching ? "animate-spin" : ""}`} />
+              <span>
+                {enriching
+                  ? "Re-Indexing with Gemini Vision..."
+                  : `Re-Index Pending (${coverageSummary?.raw_pending_skus ?? 6})`}
+              </span>
+            </button>
           </div>
         </div>
+
+        {actionBanner && (
+          <div className="p-3 rounded-xl bg-sage-50 border border-sage-200 text-sage-900 text-xs font-semibold flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-sage-700 shrink-0" />
+              <span>{actionBanner}</span>
+            </div>
+            <button onClick={() => setActionBanner(null)} className="underline text-sage-700 text-[11px] cursor-pointer">
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* 4-STAGE VISUAL STORY: Before Enhancement -> Missing Attributes -> Enhanced Catalog -> Products Become Discoverable */}
         <div>
@@ -475,12 +557,12 @@ export const ProductBrain: React.FC = () => {
             {isEnriched ? (
               <span className="px-3 py-1.5 rounded-full bg-sage-100 text-sage-800 border border-sage-300 text-xs font-bold flex items-center gap-1.5 shadow-xs">
                 <CheckCircle2 className="w-4 h-4 text-sage-600" />
-                <span>3 Verified Matches Found (100% Discoverable)</span>
+                <span>{liveSearchStats.enriched} Live Firestore Matches (vs {liveSearchStats.raw} Raw)</span>
               </span>
             ) : (
               <span className="px-3 py-1.5 rounded-full bg-gold-100 text-gold-900 border border-gold-300 text-xs font-bold flex items-center gap-1.5 shadow-xs">
                 <AlertCircle className="w-4 h-4 text-gold-700" />
-                <span>0 Matches (Catalog Invisible to Agents)</span>
+                <span>{liveSearchStats.raw} Raw Matches ({liveSearchStats.enriched} Available When Enriched)</span>
               </span>
             )}
           </div>
@@ -496,7 +578,7 @@ export const ProductBrain: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-ivory-300 text-xs font-medium text-ink-900 focus:outline-none focus:border-berry-500 shadow-xs"
-                placeholder="Enter shopper or agent query..."
+                placeholder="Search across Apparel, Electronics & Grocery (e.g. Mulberry Silk, 140W GaN, Cold-Chain Matcha)..."
               />
             </div>
             {!isEnriched ? (
@@ -505,7 +587,7 @@ export const ProductBrain: React.FC = () => {
                 className="px-5 py-2.5 rounded-xl bg-[#7B2D53] hover:bg-berry-800 text-white text-xs font-bold flex items-center justify-center gap-2 shrink-0 cursor-pointer shadow-md transition-all hover:scale-[1.01]"
               >
                 <Wand2 className="w-4 h-4" />
-                <span>Enhance Catalog to Make Products Discoverable</span>
+                <span>Switch to Enriched & Re-Index</span>
               </button>
             ) : (
               <button
@@ -513,18 +595,20 @@ export const ProductBrain: React.FC = () => {
                 className="px-4 py-2.5 rounded-xl bg-ivory-100 hover:bg-ivory-200 text-ink-800 border border-ivory-300 text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-all"
               >
                 <EyeOff className="w-3.5 h-3.5 text-gold-700" />
-                <span>Simulate Raw Feed Failure</span>
+                <span>Compare Raw Feed ({liveSearchStats.raw} Matches)</span>
               </button>
             )}
           </div>
 
-          {/* Quick Presets Strip */}
+          {/* Quick Presets Strip Across All 3 Verticals */}
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[11px] font-semibold text-ink-500 mr-1">Try Queries:</span>
+            <span className="text-[11px] font-semibold text-ink-500 mr-1">Try Multi-Vertical Queries:</span>
             {[
-              "Ivory breathable silk top, Size M (21 in chest), verified care instructions",
-              "100% Grade-6A Mulberry Silk 19 Momme, Executive style",
-              "Relaxed Normandy Linen-Silk shirt, Size M, cold wash",
+              "Mulberry Silk",
+              "140W GaN",
+              "Belgian Linen",
+              "Organic Matcha",
+              "Gluten-Free Pasta",
             ].map((q) => (
               <button
                 key={q}
@@ -535,7 +619,7 @@ export const ProductBrain: React.FC = () => {
                     : "bg-white hover:bg-ivory-100 text-ink-700 border-ivory-300"
                 }`}
               >
-                "{q.slice(0, 38)}..."
+                "{q}"
               </button>
             ))}
           </div>
@@ -582,49 +666,57 @@ export const ProductBrain: React.FC = () => {
         </div>
       </div>
 
-      {/* CATALOG DIRECTORY: FULL-WIDTH LUXURY COLLECTION WITH SLIDE-OVER DRAWER INSPECTION */}
+      {/* CATALOG DIRECTORY: MULTI-VERTICAL LIVE FIRESTORE CATALOG WITH VERTICAL FILTER TABS */}
       <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-berry-800 px-2.5 py-0.5 rounded-full bg-berry-50 border border-berry-200">
-                Merchandise Intelligence Directory
+                Multi-Vertical Merchandise Intelligence Directory
               </span>
               <span className="text-xs font-semibold text-ink-500">
-                {products.length} Styles Active
+                {products.length} SKUs Loaded from Firestore · {coverageSummary?.enriched_skus ?? 15}/{coverageSummary?.total_skus ?? 21} Enriched
               </span>
             </div>
             <h3 className="font-serif font-bold text-xl text-ink-900 mt-1">
-              Silk & Linen Collection Catalog
+              Multi-Category Agent-Ready Catalog (Apparel · Electronics · Quick-Commerce Grocery)
             </h3>
-            <p className="text-xs text-ink-600 mt-0.5">
-              Full-width luxury merchandise directory. Select any style to inspect its deep attribute readiness and configure AI buyer discoverability specifications.
-            </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {!isEnriched ? (
+          {/* Multi-Vertical Filter Tabs */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-xl border border-ivory-300 shadow-xs shrink-0">
+            {[
+              { id: "all", label: `All (${coverageSummary?.total_skus ?? 21})` },
+              { id: "apparel", label: "Apparel" },
+              { id: "electronics", label: "Electronics" },
+              { id: "grocery_qcommerce", label: "Quick-Commerce Grocery" },
+            ].map((tab) => (
               <button
-                onClick={handleEnhanceCatalog}
-                disabled={enriching}
-                className="px-4 py-2 rounded-xl bg-[#7B2D53] hover:bg-berry-800 text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                key={tab.id}
+                onClick={() => setActiveVertical(tab.id as any)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeVertical === tab.id
+                    ? "bg-[#1C1917] text-white shadow-xs"
+                    : "text-ink-700 hover:bg-ivory-100"
+                }`}
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{enriching ? "Enriching Collection..." : "Enrich All Missing Attributes"}</span>
+                {tab.label}
               </button>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sage-50 text-sage-800 border border-sage-200 text-xs font-bold">
-                <CheckCircle2 className="w-4 h-4 text-sage-600" />
-                <span>All 3 Styles Discoverable</span>
-              </span>
-            )}
+            ))}
           </div>
         </div>
 
-        {/* Full-Width 3-Column Luxury Product Card Grid */}
+        {/* Full-Width 3-Column Multi-Vertical Product Card Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {products.map((prod) => {
-            const isSelected = prod.sku === activeProduct.sku;
+          {products.map((prod: any) => {
+            const skuEnriched =
+              isEnriched &&
+              prod.indexing_status !== "RAW_PENDING" &&
+              Object.keys(prod.enriched_attributes || {}).length > 0;
+            const imgSrc = api.getProductImageUrl(prod.image_url, prod.sku);
+            const attrEntries = Object.entries(
+              skuEnriched ? prod.enriched_attributes || {} : prod.raw_attributes || {}
+            ).slice(0, 3);
             return (
               <div
                 key={prod.sku}
@@ -632,54 +724,57 @@ export const ProductBrain: React.FC = () => {
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <span
-                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                        isEnriched
-                          ? "bg-sage-50 text-sage-800 border-sage-200"
-                          : "bg-gold-50 text-gold-800 border-gold-200"
-                      }`}
-                    >
-                      {isEnriched ? "✓ Discoverable (92%)" : "⚠ Incomplete Feed (41%)"}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                          skuEnriched
+                            ? "bg-sage-50 text-sage-800 border-sage-200"
+                            : "bg-gold-50 text-gold-800 border-gold-200"
+                        }`}
+                      >
+                        {skuEnriched ? "✓ ENRICHED" : "⚠ RAW_PENDING"}
+                      </span>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-ivory-100 text-ink-700 border border-ivory-300">
+                        {(prod.vertical_id || "apparel").replace("_qcommerce", "")}
+                      </span>
+                    </div>
                     <span className="text-base font-serif font-bold text-ink-900">
-                      ${prod.price.toFixed(2)}
+                      ${Number(prod.price || 0).toFixed(2)}
                     </span>
                   </div>
+
+                  {/* Product Visual Thumbnail */}
+                  {imgSrc && (
+                    <div className="h-32 w-full rounded-xl bg-[#FAF7F2] border border-ivory-200 overflow-hidden mb-3 flex items-center justify-center">
+                      <img
+                        src={imgSrc}
+                        alt={prod.title}
+                        className="h-full w-full object-contain p-1.5"
+                        loading="lazy"
+                      />
+                    </div>
+                  )}
 
                   <h4 className="font-serif font-bold text-base text-ink-900 leading-snug group-hover:text-berry-800 transition-colors">
                     {prod.title}
                   </h4>
                   <div className="text-[11px] text-ink-500 mt-1">
-                    Style Ref: <strong className="text-ink-700">{prod.sku}</strong> · {prod.category}
+                    SKU: <strong className="text-ink-700 font-mono">{prod.sku}</strong> · {prod.brand || prod.category}
                   </div>
-                  <p className="text-xs text-ink-600 mt-2 line-clamp-2 leading-relaxed">
+                  <p className="text-xs text-ink-600 mt-1.5 line-clamp-2 leading-relaxed">
                     {prod.description}
                   </p>
 
-                  {/* Key Attribute Preview Rows */}
-                  <div className="mt-4 pt-3 border-t border-ivory-200/80 space-y-2 text-xs">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-ink-500">Fabric Composition:</span>
-                      <span className="font-semibold text-ink-800">
-                        {isEnriched
-                          ? prod.enriched_attributes?.fabric_composition?.value || "100% Mulberry Silk"
-                          : prod.raw_attributes?.color ? `${prod.raw_attributes.color} Silk` : "Basic Silk"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-ink-500">Sizing Intelligence:</span>
-                      <span className="font-semibold text-ink-800">
-                        {isEnriched
-                          ? prod.enriched_attributes?.size_m_chest_width?.value || "21.0 in (True to Size)"
-                          : prod.raw_attributes?.size_available || "S, M, L (Unmeasured)"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-ink-500">Garment Care:</span>
-                      <span className="font-semibold text-ink-800">
-                        {isEnriched ? "Dry Clean Verified" : "Unverified in Feed"}
-                      </span>
-                    </div>
+                  {/* Dynamic Key Attribute Preview Rows */}
+                  <div className="mt-3 pt-2.5 border-t border-ivory-200/80 space-y-1.5 text-xs">
+                    {attrEntries.map(([k, v]: [string, any]) => (
+                      <div key={k} className="flex items-center justify-between text-[11px] gap-2">
+                        <span className="text-ink-500 capitalize">{k.replace(/_/g, " ")}:</span>
+                        <span className="font-semibold text-ink-800 truncate text-right">
+                          {typeof v === "object" && v !== null ? v.value : String(v)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
 

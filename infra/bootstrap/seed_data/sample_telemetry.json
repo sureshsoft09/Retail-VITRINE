@@ -1,0 +1,34 @@
+{
+  "transaction_runs": [
+    {"txn_id": "txn-seed-001", "buyer_agent_id": "buyer-gemini-moment-01", "persona": "honest_shopper", "vertical_id": "apparel", "sku": "SKU-4830-SILK-SHIRT", "input_mode": "screenshot", "status": "COMMITTED", "critic_blocked": true, "substitution_recovered": true, "blocked_condition_id": "COND_01_CARRIER_CUTOFF", "realized_margin_pct": 33.4, "moment_latency_ms": 4210, "created_at": "2026-12-17T10:15:00Z"},
+    {"txn_id": "txn-seed-002", "buyer_agent_id": "buyer-shopper-mobile-02", "persona": "honest_shopper", "vertical_id": "electronics", "sku": "ELEC-1001", "input_mode": "photo", "status": "COMMITTED", "critic_blocked": false, "substitution_recovered": false, "blocked_condition_id": null, "realized_margin_pct": 36.4, "moment_latency_ms": 3480, "created_at": "2026-12-17T11:40:00Z"},
+    {"txn_id": "txn-seed-003", "buyer_agent_id": "buyer-recipe-agent-03", "persona": "honest_shopper", "vertical_id": "grocery_qcommerce", "sku": "GROC-2004", "input_mode": "screenshot", "status": "COMMITTED", "critic_blocked": true, "substitution_recovered": true, "blocked_condition_id": "COND_12_FRESHNESS_EXPIRY", "realized_margin_pct": 31.8, "moment_latency_ms": 3890, "created_at": "2026-12-17T14:05:00Z"},
+    {"txn_id": "txn-seed-004", "buyer_agent_id": "buyer-bargain-bot-04", "persona": "bargain_hunter", "vertical_id": "apparel", "sku": "SKU-4829-SILK-BLOUSE", "input_mode": "ucp_mcp", "status": "HUMAN_REVIEW", "critic_blocked": true, "substitution_recovered": false, "blocked_condition_id": "COND_06_DISCOUNT_CAP", "realized_margin_pct": 14.2, "moment_latency_ms": 2950, "created_at": "2026-12-17T16:22:00Z"},
+    {"txn_id": "txn-seed-005", "buyer_agent_id": "buyer-hostile-replay-05", "persona": "hostile", "vertical_id": "apparel", "sku": "SKU-4829-SILK-BLOUSE", "input_mode": "ucp_mcp", "status": "REJECTED_HOSTILE", "critic_blocked": true, "substitution_recovered": false, "blocked_condition_id": "COND_04_AP2_MANDATE_VALID", "realized_margin_pct": 0.0, "moment_latency_ms": 620, "created_at": "2026-12-17T17:50:00Z"},
+    {"txn_id": "txn-seed-006", "buyer_agent_id": "buyer-wardrobe-sync-06", "persona": "honest_shopper", "vertical_id": "apparel", "sku": "HOODIE-3001", "input_mode": "voice", "status": "COMMITTED", "critic_blocked": false, "substitution_recovered": false, "blocked_condition_id": null, "realized_margin_pct": 41.5, "moment_latency_ms": 3120, "created_at": "2026-12-17T19:10:00Z"},
+    {"txn_id": "txn-seed-007", "buyer_agent_id": "buyer-lowfit-check-07", "persona": "honest_shopper", "vertical_id": "apparel", "sku": "TSHIRT-1002", "input_mode": "text", "status": "BLOCKED_GATE", "critic_blocked": true, "substitution_recovered": false, "blocked_condition_id": "COND_12_FIT_ASSURANCE", "realized_margin_pct": 16.5, "moment_latency_ms": 2740, "created_at": "2026-12-18T03:30:00Z"}
+  ],
+  "unmet_demand_signals": [
+    {"signal_id": "gap-001", "query_text": "Waterproof Belgian linen blazer under $120 delivered within 24h", "vertical_id": "apparel", "missing_constraints": ["waterproof_treatment", "price_under_120"], "max_price_usd": 120.0, "destination_zone": "981", "reason": "ZERO_CATALOG_MATCH", "estimated_lost_value_usd": 115.0, "created_at": "2026-12-17T09:12:00Z"},
+    {"signal_id": "gap-002", "query_text": "240W USB-C PD 3.1 desktop GaN station for MacBook Pro 16", "vertical_id": "electronics", "missing_constraints": ["wattage_240w"], "max_price_usd": 160.0, "destination_zone": "941", "reason": "ZERO_CATALOG_MATCH", "estimated_lost_value_usd": 149.0, "created_at": "2026-12-17T12:45:00Z"},
+    {"signal_id": "gap-003", "query_text": "Organic ceremonial matcha + oat milk 2-hr cold chain in NYC 10001", "vertical_id": "grocery_qcommerce", "missing_constraints": ["cold_chain_hub_nyc"], "max_price_usd": 60.0, "destination_zone": "100", "reason": "CUTOFF_MISSED", "estimated_lost_value_usd": 53.0, "created_at": "2026-12-17T15:20:00Z"},
+    {"signal_id": "gap-004", "query_text": "100% Mulberry silk blouse size XS verified fit under $100", "vertical_id": "apparel", "missing_constraints": ["margin_floor_breach"], "max_price_usd": 100.0, "destination_zone": "981", "reason": "MARGIN_FLOOR_BREACH", "estimated_lost_value_usd": 98.0, "created_at": "2026-12-18T01:15:00Z"},
+    {"signal_id": "gap-005", "query_text": "Gluten-free truffle pasta kit with >7d freshness from Seattle micro-hub", "vertical_id": "grocery_qcommerce", "missing_constraints": ["freshness_gt_7d", "safety_stock"], "max_price_usd": 35.0, "destination_zone": "981", "reason": "SAFETY_STOCK_DEPLETED", "estimated_lost_value_usd": 29.0, "created_at": "2026-12-18T04:00:00Z"}
+  ],
+  "fraud_incidents": [
+    {"incident_id": "inc-ap2-replay-001", "txn_id": "txn-seed-005", "buyer_agent_id": "buyer-hostile-replay-05", "ucp_agent_profile": "https://rogue-bot.example/.well-known/ucp", "mandate_id": "mandate-ap2-replayed-991", "finding_type": "MANDATE_NONCE_REPLAY", "threat_score": 0.98, "evidence": "AP2 checkout_hash & idempotency-key previously redeemed in CMT-2026-000001 within 90s window.", "counter_evidence": "Source IP belongs to commercial cloud egress range; zero historical chargebacks on issuing card BIN.", "severity": "CRITICAL", "verdict": "REJECT_UNTRUSTED", "status": "QUARANTINED", "created_at": "2026-12-17T17:50:00Z"},
+    {"incident_id": "inc-ap2-tamper-002", "txn_id": "txn-seed-tamper-08", "buyer_agent_id": "buyer-price-tamper-bot", "ucp_agent_profile": "https://untrusted-scraper.example/.well-known/ucp", "mandate_id": "mandate-ap2-tamper-404", "finding_type": "MANDATE_SCOPE_MISMATCH", "threat_score": 0.95, "evidence": "PaymentMandate amount ($98.00) does not match merchant ES256-signed checkout total ($136.50).", "counter_evidence": "Merchant JWS signature on original checkout verified intact; discrepancy isolated to buyer SD-JWT claim.", "severity": "CRITICAL", "verdict": "REJECT_UNTRUSTED", "status": "QUARANTINED", "created_at": "2026-12-18T02:10:00Z"}
+  ],
+  "shopper_wardrobe": {
+    "demo-shopper": {
+      "user_id": "demo-shopper",
+      "preferred_sizes": {"tops": "M", "shirts": "M", "hoodies": "L"},
+      "excluded_materials": ["polyester", "acrylic"],
+      "preferred_materials": ["mulberry silk", "organic cotton", "belgian linen"],
+      "owned_colors": ["charcoal black", "navy blue", "ivory"],
+      "default_pincode": "98101",
+      "dietary_preferences": ["gluten-free", "organic"],
+      "owned_devices": ["MacBook Pro 16 M4 (USB-C PD 140W)", "iPhone 16 Pro (Qi2)"]
+    }
+  }
+}

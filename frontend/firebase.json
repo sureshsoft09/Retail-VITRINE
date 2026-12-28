@@ -1,6 +1,21 @@
 {
   "hosting": [
     {
+      "site": "vitrine-commerce-hub",
+      "public": "build",
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    {
       "site": "vitrine-merchant-commerce",
       "public": "build",
       "ignore": [

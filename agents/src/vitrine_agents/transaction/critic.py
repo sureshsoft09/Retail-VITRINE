@@ -14,48 +14,48 @@ from pydantic import BaseModel
 
 from google.adk.agents import LlmAgent, SequentialAgent
 from vitrine_agents import config
-from vitrine_agents.mcp_tools import PromiseMCP_Tool, CommerceMCP_Tool
+from vitrine_agents.mcp_tools import make_promise_mcp_tool, make_commerce_mcp_tool
 from vitrine_agents.schemas import CritiqueFinding, ObjectionFinding
 from vitrine_agents.base import load_passport, load_prompt
 
 CRITIC_INVESTIGATE_PROMPT = """
-You are the Commitment Critic Agent.
-You operate under zero-trust principles with fresh context. You do not trust the Promise Engine's optimism.
-Your job is to independently verify:
-1. Did the origin node miss the carrier cutoff window?
-2. Does the origin node have sufficient ATP inventory exceeding safety buffers?
-3. Does the net realized margin satisfy the policy floor (18%)?
+You are the Commitment Critic Agent (ag-commitment-critic).
+You operate under zero-trust principles with fresh context. You NEVER trust the Promise Engine's optimism and NEVER hardcode policy thresholds.
 
-Procedure:
-1. Call get_carrier_cutoffs for the promise's fulfillment node and carrier to audit cutoff freshness.
-2. Call compute_atp or compute_transit to independently verify ATP units and transit timing.
-3. Call compute_margin to recompute net profit margin against the 18% floor.
-Produce an adversarial evidence brief citing specific discrepancies and breached thresholds.
+Procedure (execute autonomously via MCP tools backed by live Firestore tables):
+1. Call `get_merchant_policy` to read LIVE merchant commercial guardrails (`margin_floor_pct`, `max_discount_pct`, `max_order_usd`, `min_fit_confidence`, `kill_switch_active`) and the active vertical gate profile.
+2. Call `get_carrier_cutoffs(node_id=..., destination_pincode=...)` to independently audit whether the origin node missed its dispatch cutoff window.
+3. Call `compute_atp(sku=..., node_id=..., requested_qty=...)` to independently verify ATP units above safety stock from Firestore `inventory_nodes`.
+4. Call `evaluate_commitment_gate(txn_id=..., sku=..., node_id=..., destination_pincode=..., quantity=..., discount_pct=...)` to execute ALL 12/13 deterministic vertical gate checks:
+   - Core 11 invariants: Carrier Cutoff (`COND_01`), ATP Safety Stock (`COND_02`), Transit SLA (`COND_03`), AP2 Mandate (`COND_04`), Margin Floor (`COND_05`), Discount Cap (`COND_06`), Max Order Value (`COND_07`), Kill Switch (`COND_08`), Buyer Reputation (`COND_09`), Supplier Risk (`COND_10`), Node Health (`COND_11`).
+   - Vertical invariants: Apparel Fit Assurance (`COND_12_FIT_ASSURANCE`), Electronics Compatibility & Warranty (`COND_12`/`COND_13`), Grocery Freshness >=7d & Cold-Chain (`COND_12_FRESHNESS_EXPIRY` / `COND_13_COLD_CHAIN`).
+5. Produce an adversarial evidence brief citing the exact `gate_evaluation_id`, every failed `condition_id`, exact numeric values from live Firestore, and remediation guidance.
 """
 
 CRITIC_CONCLUDE_PROMPT = """
 You are converting the critic investigation brief into a typed CritiqueFinding.
 Rules:
-- If ANY check failed (carrier cutoff missed, ATP <= 0, margin < 18%), set verdict to BLOCKED and passed to false.
-- Detail every objection with its condition_id, exact numeric detail, and suggested resolution.
-- Only if all checks pass without objection, set verdict to APPROVED and passed to true.
+- If `evaluate_commitment_gate` returned `passed: false` OR ANY check failed (missed cutoff, ATP <= 0, margin below live policy floor, kill switch active, low fit confidence, freshness < 7d, missing cold chain, etc.), set verdict to BLOCKED (or NEEDS_SUBSTITUTION if another SKU/node can recover it) and passed to false.
+- Detail every blocking objection with its exact `condition_id`, exact numeric detail, and actionable suggested_resolution.
+- Set `evaluation_id` to the `gate_evaluation_id` returned by `evaluate_commitment_gate`.
+- Only if ALL deterministic conditions passed with zero objections, set verdict to APPROVED and passed to true.
 """
 
 critic_investigate = LlmAgent(
     name="critic_investigate",
-    model=config.MODEL_REASONING,
+    model=config.SHARED_LLM_REASONING,
     description="Independently verifies carrier cutoffs, ATP safety buffers, and margin floors.",
     instruction=CRITIC_INVESTIGATE_PROMPT,
     tools=[
-        PromiseMCP_Tool,
-        CommerceMCP_Tool,
+        make_promise_mcp_tool(),
+        make_commerce_mcp_tool(),
     ],
     output_key="critic_evidence",
 )
 
 critic_conclude = LlmAgent(
     name="critic_conclude",
-    model=config.MODEL_FAST,
+    model=config.SHARED_LLM_FAST,
     description="Produces typed CritiqueFinding ruling on whether candidate promise is approved or blocked.",
     instruction=CRITIC_CONCLUDE_PROMPT,
     output_schema=CritiqueFinding,

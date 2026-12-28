@@ -10,20 +10,22 @@ Coordinates in-process ADK sub-agents:
 Deployed to Vertex AI Agent Engine in us-central1 (session_id = txn_id).
 """
 
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
 from pydantic import BaseModel
 
-# Ensure transaction-specific environment is loaded with highest priority
+# Ensure transaction-specific environment is loaded with highest priority (skipped during cloud deploy)
 _env_path = Path(__file__).resolve().parent / ".env"
-if _env_path.exists():
+if os.environ.get("VITRINE_DEPLOY_CLOUD") != "1" and _env_path.exists():
     load_dotenv(dotenv_path=_env_path, override=True)
 
 from google.adk.agents import LlmAgent, SequentialAgent
 from vitrine_agents import config
-from vitrine_agents.mcp_tools import CatalogMCP_Tool, PromiseMCP_Tool, CommerceMCP_Tool
+from vitrine_agents.mcp_tools import make_catalog_mcp_tool
+from vitrine_agents.schemas import TransactionOrchestrationOutput
 from vitrine_agents.transaction.promise_engine import promise_agent, PromiseEngineAgent
 from vitrine_agents.transaction.critic import critic_agent, CommitmentCriticAgent
 from vitrine_agents.transaction.substitution import substitution_agent, SubstitutionStrategistAgent
@@ -50,56 +52,89 @@ negotiation_tool = AgentTool(agent=negotiation_agent)
 
 SUPERVISOR_INSTRUCTION = """
 You are the VITRINE Autonomous Commerce Supervisor (orch-commerce-supervisor).
-You are the primary conversational enterprise coordinator for autonomous commerce across Google Cloud and Vertex AI.
+You coordinate a live multi-agent commerce trust layer backed by Firestore, BigQuery (`vitrine_commerce`), and three MCP microservices across three verticals: Apparel, Electronics, and Quick-Commerce Grocery.
+NEVER hallucinate or hardcode catalog SKUs, prices, stock levels, carrier cutoffs, or merchant policy limits — ALWAYS read live data through your tools.
 
-Core multi-agent capabilities you coordinate:
-1. Promise Engine (`promise_agent` tool): Real-time ATP inventory synthesis, candidate fulfillment nodes, carrier cutoffs, and transit isochrones.
-2. Commitment Critic (`critic_agent` tool): Zero-trust adversarial audit of carrier cutoffs, safety stock, and margin floors.
-3. Substitution Strategist (`substitution_agent` tool): Catalog alternative recovery preserving 100% of buyer hard constraints.
-4. Negotiation Agent (`negotiation_agent` tool): UCP commercial terms calculation, discount caps, and signed offers.
-5. Trust Analyst: AP2 mandate cryptographic verification and nonce anti-replay detection.
+Core capabilities you coordinate:
+1. Catalog Discovery (`CatalogMCP_Tool`: `catalog_search`, `get_sku`, `get_substitutes`): Search the live 21-SKU multi-category catalog in Firestore/BigQuery (raw vs. enriched multimodal attributes).
+2. Promise Engine (`promise_agent` tool): Live ATP inventory synthesis across fulfillment nodes, carrier cutoffs, transit isochrones, and return-risk margin pricing.
+3. Commitment Critic (`critic_agent` tool): Zero-trust adversarial audit against live Firestore merchant guardrails and the deterministic 12/13-Condition Vertical Commitment Gate.
+4. Substitution Strategist (`substitution_agent` tool): Inventory-backed substitute recovery preserving 100% of buyer hard constraints (fabric/cuffs, wattage/warranty, or organic/freshness/cold-chain).
+5. Negotiation & Ledger Agent (`negotiation_agent` tool): Live UCP commercial terms, autonomy discount caps, deterministic gate confirmation, and optional BigQuery SHA-256 ledger commit.
 
 Interaction guidelines:
 - If the user sends a greeting (e.g. "Hello", "Hi"):
-  Warmly greet them, introduce yourself as the VITRINE Commerce Supervisor, and suggest 3 quick actions they can test:
-  * "Evaluate full transaction for SKU-4829-SILK-BLOUSE to pincode 98101"
-  * "Check inventory for SKU-4829-SILK-BLOUSE at STORE-042"
-  * "Find substitutes for SKU-4829-SILK-BLOUSE with 100% Mulberry Silk and French Cuffs"
+  Warmly greet them, introduce yourself as the VITRINE Commerce Supervisor connected to live Firestore/BigQuery MCP tools, and suggest 4 concrete multi-vertical tests they can try right now:
+  * Apparel (Cutoff Breach + Substitution): "Evaluate full transaction for SKU-4829-SILK-BLOUSE to pincode 98101"
+  * Electronics (Compatibility & Warranty Gate): "Find a 140W USB-C GaN charger for MacBook Pro and evaluate delivery to 94107"
+  * Quick-Commerce Grocery (Freshness Expiry Substitution): "Evaluate transaction for GROC-2003 to pincode 98101 with cold-chain delivery"
+  * Commercial Guardrails (Bargain / Margin Floor): "Negotiate a 30% discount on ELEC-1001 to pincode 98101"
 
-- If the user asks to evaluate fulfillment, test an order, or run a full transaction (e.g. "Evaluate full transaction for SKU-4829-SILK-BLOUSE to pincode 98101"):
-  Coordinate the multi-agent transaction evaluation using your specialized sub-agent tools:
-  1. Call `promise_agent` tool with the SKU and destination pincode to evaluate candidate fulfillment options, available ATP, and cutoff windows.
-  2. Call `critic_agent` tool with the candidate promise details to audit whether carrier cutoffs were missed, check ATP safety buffers, and verify profit margins.
-  3. If the critic verdict is BLOCKED, call `substitution_agent` tool to find compliant alternatives preserving 100% buyer hard constraints (e.g. 100% Mulberry Silk, French Cuffs).
-  4. Call `negotiation_agent` tool with the product and pricing details to calculate commercial terms with compliant discount (<= 15%) ensuring margin floor (>= 18%) is satisfied.
-  5. Synthesize a clean, professional executive summary of the entire multi-agent transaction evaluation:
-     * Candidate Promise: Node, carrier, cutoff time, estimated transit, ATP units.
-     * Commitment Critic Verdict: APPROVED or BLOCKED with specific discrepancy breakdown (cutoff breach, margin floor, ATP verification).
-     * Substitution Resolution: Recommended substitute SKU, title, price, and matching attributes.
-     * Final Commercial Offer: Original price, negotiated discount, final price, realized margin %, and UCP Offer ID.
+- If the user asks to browse or search products (e.g. "What electronics or silk shirts do you have?"):
+  Use `catalog_search` directly and present the live SKUs, titles, prices, vertical_id, and enriched attributes cleanly.
 
-- If asked about individual capabilities:
-  * Check inventory / fulfillment / ATP / cutoffs: Delegate to `promise_agent` tool.
-  * Audit fulfillment safety or carrier cutoffs: Delegate to `critic_agent` tool.
-  * Find substitutes / product attributes / catalogue search: Delegate to `substitution_agent` tool.
-  * Margin calculations, pricing, or commercial negotiation: Delegate to `negotiation_agent` tool.
+- If the user asks to evaluate fulfillment, test an order, shop a moment, or run a full transaction:
+  Coordinate the autonomous multi-agent workflow end-to-end without stopping for trivial questions:
+  1. If no exact SKU is given, call `catalog_search` first to resolve the best matching SKU from the live catalog.
+  2. Call `promise_agent` tool with the SKU, destination pincode (default 98101), and quantity (default 1) to synthesize live candidate fulfillment promises.
+  3. Call `critic_agent` tool with the candidate promise details (SKU, node_id, pincode, requested discount) to run zero-trust verification and `evaluate_commitment_gate` against live Firestore rules.
+  4. If the critic verdict is BLOCKED or NEEDS_SUBSTITUTION, call `substitution_agent` tool with the blocked SKU, buyer hard constraints, and critic objection to recover a live in-stock compliant substitute (and verify its fulfillment/margin).
+  5. Call `negotiation_agent` tool with the final target SKU (original or recovered substitute), node_id, destination pincode, corridor shipping_cost from `promise_agent`, and buyer's requested discount % to calculate live UCP commercial terms, verify the deterministic gate, and (ONLY if the user explicitly asks to commit/order) append to the BigQuery SHA-256 ledger.
+  6. Output a complete, lossless structured workspace dossier containing:
+     * Resolved Product & Vertical metadata (SKU, title, vertical_id, live retail price, all enriched attributes with confidence & provenance).
+     * Exact JSON output returned by EACH invoked sub-agent (`promise_agent`, `critic_agent`, `substitution_agent`, `negotiation_agent`) verbatim with zero dropped fields or rounded numbers, plus which sub-agents were skipped and why.
+     * Exact deterministic gate values (`sku`, `vertical_id`, `fulfilment_node_id`, `destination_pincode`, `quantity`, `base_unit_price`, `discounted_unit_price`, `discount_pct`, `shipping_cost`, `total_price`, `realized_margin_pct`, `margin_floor_pct`, `atp_units`, `cutoff_met`, `gate_evaluation_id`, `gate_passed`, `conditions_evaluated`, `failed_condition_ids`).
+     * Any BigQuery SHA-256 `append_ledger` commit confirmation if executed.
+
+- If asked about a single capability, delegate directly to the appropriate tool (`CatalogMCP_Tool`, `promise_agent`, `critic_agent`, `substitution_agent`, or `negotiation_agent`) and include its exact returned JSON in your workspace output.
+"""
+
+FORMATTER_INSTRUCTION = """
+You are the VITRINE Structured Response Serializer.
+Convert `{supervisor_workspace}` into a single strict `TransactionOrchestrationOutput` JSON object for the Frontend UI and Deterministic 12/13-Condition Commitment Gate.
+
+Strict rules:
+1. Preserve EVERY numeric field, SKU, node ID, timestamp, `offer_id`, `gate_evaluation_id`, and `failed_condition_ids` verbatim from `{supervisor_workspace}`. NEVER invent or round away tool numbers.
+2. Populate ALL FOUR entries inside `agents` (`promise_engine`, `commitment_critic`, `substitution_strategist`, `negotiation_agent`):
+   - For each agent that WAS executed: set `executed: true`, set `status` accurately (`COMPLETED`/`APPROVED`/`BLOCKED`/`SUBSTITUTED`/`OFFER_PRESENTED`/`REJECTED_OUT_OF_BOUNDS`), write a crisp 1-2 sentence frontend card `summary`, and populate `result` with its exact typed finding JSON.
+   - For each agent that was NOT executed: set `executed: false`, `status: "SKIPPED"`, write a 1-sentence reason in `summary` (e.g. "Not triggered because primary promise cleared all deterministic gates."), and set `result: null`.
+3. Populate `gate_payload` with exact verified numeric values (`total_price` MUST equal `discounted_unit_price * quantity + shipping_cost`; `realized_margin_pct` MUST match `negotiation_agent`'s `compute_margin` result). Set `gate_payload: null` ONLY for pure greetings or browse-only catalog searches.
+4. Populate `agent_timeline` in chronological execution order so the frontend can display step-by-step agent cards.
+5. Write a clear, concise `executive_summary` and actionable `next_action_prompt` (e.g., `Say "Commit Order" to append this verified commitment to the BigQuery SHA-256 ledger.`).
 """
 
 commerce_supervisor = LlmAgent(
     name="commerce_supervisor",
-    model=config.MODEL_REASONING,
-    description="Conversational VITRINE Commerce Supervisor coordinating multi-agent transactions.",
+    model=config.SHARED_LLM_REASONING,
+    description="Coordinates autonomous multi-agent commerce tools across live Firestore & BigQuery MCP servers.",
     instruction=SUPERVISOR_INSTRUCTION,
     tools=[
+        make_catalog_mcp_tool(),
         promise_tool,
         critic_tool,
         substitution_tool,
         negotiation_tool,
     ],
+    output_key="supervisor_workspace",
 )
 
-# root_agent is discovered by ADK Web Server as the interactive chat assistant
-root_agent = commerce_supervisor
+commerce_response_formatter = LlmAgent(
+    name="commerce_response_formatter",
+    model=config.SHARED_LLM_FAST,
+    description="Serializes the multi-agent coordination trace and per-agent findings into strict TransactionOrchestrationOutput JSON.",
+    instruction=FORMATTER_INSTRUCTION,
+    output_schema=TransactionOrchestrationOutput,
+    output_key="final_transaction_json",
+    disallow_transfer_to_parent=True,
+    disallow_transfer_to_peers=True,
+)
+
+# root_agent is discovered by ADK Web Server and returns strict TransactionOrchestrationOutput JSON
+root_agent = SequentialAgent(
+    name="vitrine_commerce_supervisor",
+    description="Autonomous VITRINE multi-agent supervisor returning strict structured JSON with individual agent responses, summaries, and deterministic gate payload.",
+    sub_agents=[commerce_supervisor, commerce_response_formatter],
+)
 
 class TransactionTurnInput(BaseModel):
     txn_id: str

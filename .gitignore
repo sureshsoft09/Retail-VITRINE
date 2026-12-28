@@ -59,3 +59,7 @@ firebase_key.json
 htmlcov/
 .mypy_cache/
 .ruff_cache/
+
+# Local runtime caches
+.adk/
+.firebase/

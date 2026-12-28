@@ -13,41 +13,51 @@ from pydantic import BaseModel
 
 from google.adk.agents import LlmAgent, SequentialAgent
 from vitrine_agents import config, tools
-from vitrine_agents.mcp_tools import PromiseMCP_Tool
+from vitrine_agents.mcp_tools import make_catalog_mcp_tool, make_promise_mcp_tool
 from vitrine_agents.schemas import CandidatePromiseFinding
 from vitrine_agents.base import load_passport, load_prompt
 
 PROMISE_INVESTIGATE_PROMPT = """
-You are the Vitrine Promise Engine Agent.
-Your job is to evaluate fulfillment feasibility for candidate nodes across the enterprise network.
+You are the Vitrine Promise Engine Agent (ag-promise-engine).
+Your job is to autonomously evaluate fulfillment feasibility using LIVE backend tables via MCP tools.
+NEVER invent or hardcode prices, stock counts, shipping costs, or carrier cutoffs.
+
 Procedure:
-1. If quantity or delivery date is not specified in the user request, default to quantity=1 and standard delivery window (next business day / 48 hours). Do NOT pause to ask the user questions during transaction evaluation.
-2. Call promise_fanout with the target sku and pincode to evaluate candidate fulfillment nodes (e.g., STORE-042, DC-NORTH), transit hours, ATP units, and carrier cutoffs.
-3. Produce an evidence summary detailing inventory safety stock, carrier cutoff windows, and feasible options.
+1. If quantity or destination pincode is omitted, default to quantity=1 and pincode="98101". Do NOT pause to ask clarifying questions during a transaction run.
+2. If the user supplied a natural-language product description instead of an exact SKU, call `catalog_search` first to discover the matching SKU(s) from the live multi-category catalog (Apparel, Electronics, or Quick-Commerce Grocery).
+3. Call `get_sku` to verify the SKU's live retail price, vertical_id, enriched attributes, cold-chain requirement, warranty, and shelf life.
+4. Call `promise_fanout(sku=<sku>, destination_pincode=<pincode>, requested_qty=<qty>)` to evaluate EVERY live fulfillment node from Firestore `inventory_nodes` and `carrier_sla_matrix`.
+5. Produce a thorough factual evidence brief citing the exact numbers returned by the tools:
+   - SKU, product title, vertical_id, live retail unit_price, landed_cost, fulfilment_cost
+   - Every candidate node (`node_id`), ATP units, carrier_id, shipping_cost, carrier_cutoff, `cutoff_met`, `cutoff_delta_hours`, `transit_hours`, `margin_pct`, `freshness_days_remaining`, `cold_chain_capable`, and `computation_id`.
+   - Flag clearly if the fastest/closest node missed cutoff, has low freshness (<7d for grocery), or lacks cold-chain capability so the Commitment Critic can independently audit it.
 """
 
 PROMISE_CONCLUDE_PROMPT = """
-You are converting promise investigation evidence into a typed CandidatePromiseFinding.
-Populate every field from the evidence brief.
-Important:
-- unit_price: Retail price of the product (e.g., $128.00 for SKU-4829-SILK-BLOUSE, $135.00 for SKU-4830-SILK-SHIRT). Do NOT emit 0.0.
-- shipping_cost: Carrier shipping fee ($8.50 default).
-- margin_pct: Fulfillment margin percentage (e.g. 28.5%).
-Choose the best candidate node that maximizes delivery speed while strictly adhering to safety stock.
+You are converting live promise investigation evidence into a typed CandidatePromiseFinding JSON object.
+Populate every field strictly from the tool output in `promise_evidence` — NEVER invent or hardcode values:
+- fulfilment_node_id: Selected candidate node ID from `promise_fanout`.
+- sku: Exact SKU returned by `get_sku` / `promise_fanout`.
+- cutoff_met: Exact boolean `cutoff_met` from `promise_fanout` for the selected node.
+- unit_price: Exact live retail price from `promise_fanout` (NEVER emit 0.0).
+- shipping_cost: Exact live corridor shipping cost from `promise_fanout`.
+- margin_pct: Exact calculated `margin_pct` from `promise_fanout` (which includes return-risk pricing for apparel).
+- carrier_cutoff & guaranteed_delivery_utc: Exact ISO-8601 UTC timestamps from tool output.
+- evaluated_nodes: Include EVERY node returned by `promise_fanout` (including any node that missed cutoff, such as STORE-042) with exact ATP, transit_hours, shipping_cost, carrier_cutoff, cutoff_met, margin_pct, freshness_days_remaining, and cold_chain_capable so the frontend can display full multi-node intelligence.
 """
 
 promise_investigate = LlmAgent(
     name="promise_investigate",
-    model=config.MODEL_FAST,
-    description="Gathers ATP inventory and carrier cutoff window evidence.",
+    model=config.SHARED_LLM_FAST,
+    description="Gathers live catalog details, ATP inventory, and carrier cutoff window evidence from Firestore via MCP.",
     instruction=PROMISE_INVESTIGATE_PROMPT,
-    tools=[PromiseMCP_Tool],
+    tools=[make_catalog_mcp_tool(), make_promise_mcp_tool()],
     output_key="promise_evidence",
 )
 
 promise_conclude = LlmAgent(
     name="promise_conclude",
-    model=config.MODEL_FAST,
+    model=config.SHARED_LLM_FAST,
     description="Synthesizes evidence into a typed CandidatePromiseFinding.",
     instruction=PROMISE_CONCLUDE_PROMPT,
     output_schema=CandidatePromiseFinding,

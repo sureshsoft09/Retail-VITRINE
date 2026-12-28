@@ -123,6 +123,22 @@ export const LedgerExplorer: React.FC = () => {
     );
   };
 
+  const handleDownloadUnderwritingPack = async () => {
+    try {
+      const pack = await api.getUnderwritingPack();
+      const blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `vitrine-insurable-promises-underwriting-pack-${Date.now()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setVerifiedBanner("Downloaded Insurable Promises Actuarial Underwriting Pack (SHA-256 chain + live promise-kept SLA proof).");
+    } catch (err: any) {
+      setVerifiedBanner(`Could not download underwriting pack: ${err.message}`);
+    }
+  };
+
   const handleDownloadCertificate = (record: CommitmentRecord) => {
     const certPayload = {
       certificate_title: "VITRINE OFFICIAL ORDER COMMITMENT AUDIT CERTIFICATE",
@@ -231,6 +247,14 @@ export const LedgerExplorer: React.FC = () => {
                   ? "Verifying Records..."
                   : "Verify Audit Trail Integrity"}
               </span>
+            </button>
+
+            <button
+              onClick={handleDownloadUnderwritingPack}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1C1917] hover:bg-black text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-[#95C9AA]" />
+              <span>Underwriting Pack (JSON)</span>
             </button>
 
             <button

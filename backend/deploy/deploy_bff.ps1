@@ -1,10 +1,10 @@
 # Deploy vitrine-bff to Google Cloud Run (us-central1)
 $ErrorActionPreference = "Stop"
 
-$PROJECT_ID = "gcp-aibuildercup-project"
+$PROJECT_ID = "commerceagentathonproj"
 $REGION = "us-central1"
 $SERVICE_NAME = "vitrine-bff"
-$SA_EMAIL = "vitrine-agent-sa@gcp-aibuildercup-project.iam.gserviceaccount.com"
+$SA_EMAIL = "vitrine-agent-sa@commerceagentathonproj.iam.gserviceaccount.com"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "Deploying $SERVICE_NAME to Cloud Run ($REGION)..." -ForegroundColor Cyan

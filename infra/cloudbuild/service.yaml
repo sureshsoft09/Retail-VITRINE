@@ -1,0 +1,17 @@
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-f'
+      - '${_DOCKERFILE}'
+      - '--build-arg'
+      - 'MCP_SERVICE=${_MCP_SERVICE}'
+      - '-t'
+      - '${_IMAGE}'
+      - '.'
+images:
+  - '${_IMAGE}'
+substitutions:
+  _DOCKERFILE: 'mcp-servers/mcp.Dockerfile'
+  _MCP_SERVICE: 'catalog'
+  _IMAGE: 'us-central1-docker.pkg.dev/commerceagentathonproj/vitrine/vitrine-mcp-catalog:latest'

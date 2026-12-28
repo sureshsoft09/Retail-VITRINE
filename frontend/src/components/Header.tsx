@@ -15,6 +15,8 @@ import {
   Globe,
   Terminal,
   FileCode,
+  Smartphone,
+  ExternalLink,
 } from "lucide-react";
 import { api } from "../api";
 import { ServiceHealth } from "../types";
@@ -77,13 +79,13 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onSelectTab, fraudCou
   }, []);
 
   const tabs = [
-    { id: "theatre", label: "Transaction Theatre", icon: Cpu, badge: "Vertex AI" },
-    { id: "brain", label: "Product Brain", icon: Sparkles, badge: "Gemini Vision" },
-    { id: "promise", label: "Promise Inspector", icon: Layers, badge: "Deterministic" },
-    { id: "ledger", label: "Ledger Explorer", icon: Lock, badge: ledgerCount > 0 ? `${ledgerCount} Blocks` : undefined },
-    { id: "tower", label: "Control Tower", icon: TrendingUp },
-    { id: "fraud", label: "Fraud Defense", icon: ShieldAlert, badge: fraudCount > 0 ? `${fraudCount} Alert` : undefined },
-    { id: "governance", label: "Governance & Autonomy", icon: Sliders },
+    { id: "tower", label: "Control Tower", icon: TrendingUp, badge: "Live DB" },
+    { id: "brain", label: "Product Brain", icon: Sparkles, badge: "3 Verticals" },
+    { id: "theatre", label: "Agent Commerce Engine", icon: Cpu, badge: "Structured JSON" },
+    { id: "promise", label: "Promise Intelligence", icon: Layers, badge: "12+ Gates" },
+    { id: "ledger", label: "Audit Ledger", icon: Lock, badge: "SHA-256" },
+    { id: "fraud", label: "Buyer Trust Sentinel", icon: ShieldAlert, badge: fraudCount > 0 ? "AP2 Crypto" : undefined },
+    { id: "governance", label: "Governance Guardrails", icon: Sliders, badge: "Firestore" },
   ];
 
   return (
@@ -143,8 +145,30 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onSelectTab, fraudCou
               {ucpHealth && <span className="text-[10px] text-indigo-300 font-bold">{ucpHealth.latency_ms}ms</span>}
             </button>
 
+            {/* Launch Standalone Mobile Shopper Agent Window (/shopper) */}
+            <button
+              onClick={() => window.open("/shopper", "vitrine_mobile_shopper", "width=445,height=860")}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400/40 font-bold transition-all shadow-md shadow-indigo-900/30"
+              title="Open standalone Mobile Shopper Agent & Zero-Scroll Decision Sheet in a separate mobile window"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Mobile Shopper</span>
+            </button>
+
+            {/* Launch UCP Embedded Surface Simulator (/embed-demo) */}
+            <a
+              href="/embed-demo"
+              target="_blank"
+              rel="noreferrer"
+              className="hidden lg:flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-800/70 font-semibold transition-all"
+              title="Preview VITRINE UCP Embedded Transport inside a simulated YouTube/Gemini Moment"
+            >
+              <span>UCP Embedded</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+
             {/* Live Region Badge */}
-            <div className="hidden md:flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 font-medium">
+            <div className="hidden xl:flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 font-medium">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               <span>us-central1</span>
             </div>
@@ -217,35 +241,46 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onSelectTab, fraudCou
                 <>
                   <div className="grid grid-cols-2 gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800">
                     <div>
-                      <span className="text-slate-500 block text-[11px]">Merchant Name</span>
-                      <span className="text-white font-bold">{ucpManifest.merchant?.name || "VITRINE Merchant"}</span>
+                      <span className="text-slate-500 block text-[11px]">UCP Spec Version</span>
+                      <span className="text-emerald-400 font-bold">{ucpManifest.ucp?.version || ucpManifest.ucp_version || "2026-08-25"}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block text-[11px]">Protocol Version</span>
-                      <span className="text-emerald-400 font-bold">{ucpManifest.ucp_version || "1.0.0-draft"}</span>
+                      <span className="text-slate-500 block text-[11px]">Merchant EC P-256 Key (JWK)</span>
+                      <span className="text-amber-300 font-bold">{ucpManifest.keys?.[0]?.kid || "vitrine-merchant-es256"} ({ucpManifest.keys?.[0]?.crv || "P-256"})</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block text-[11px]">Standardized Region</span>
-                      <span className="text-indigo-300 font-bold">{ucpManifest.merchant?.region || "us-central1"}</span>
+                      <span className="text-slate-500 block text-[11px]">Declared Transports</span>
+                      <span className="text-indigo-300 font-bold">
+                        {((ucpManifest.ucp?.services?.["dev.ucp.shopping"] || []).map((s: any) => s.transport.toUpperCase()).join(" · ")) || "MCP · REST · A2A · EMBEDDED"}
+                      </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block text-[11px]">Payment Protocols</span>
-                      <span className="text-amber-300 font-bold">{(ucpManifest.supported_payment_protocols || ["urn:ap2:mandate:v1"]).join(", ")}</span>
+                      <span className="text-slate-500 block text-[11px]">Payment Handlers</span>
+                      <span className="text-white font-bold">
+                        {Object.keys(ucpManifest.ucp?.payment_handlers || {}).join(", ") || "com.vitrine.wallet"}
+                      </span>
                     </div>
                   </div>
 
                   <div>
                     <h4 className="text-slate-300 font-bold mb-2 flex items-center gap-2">
                       <Terminal className="w-4 h-4 text-indigo-400" />
-                      <span>Supported Machine Capabilities</span>
+                      <span>Conformant Capabilities & VITRINE Vendor Extensions</span>
                     </h4>
                     <div className="flex flex-wrap gap-2">
-                      {(ucpManifest.capabilities || []).map((cap: string) => (
+                      {(Array.isArray(ucpManifest.capabilities)
+                        ? ucpManifest.capabilities
+                        : Object.keys(ucpManifest.ucp?.capabilities || {})
+                      ).map((cap: string) => (
                         <span
                           key={cap}
-                          className="px-2.5 py-1 rounded-md bg-indigo-950/70 text-indigo-300 border border-indigo-800/80 text-[11px]"
+                          className={`px-2.5 py-1 rounded-md border text-[11px] ${
+                            cap.startsWith("com.cognizant.vitrine.")
+                              ? "bg-emerald-950/70 text-emerald-300 border-emerald-700/80"
+                              : "bg-indigo-950/70 text-indigo-300 border-indigo-800/80"
+                          }`}
                         >
-                          {cap.replace("urn:ucp:capability:", "")}
+                          {cap}
                         </span>
                       ))}
                     </div>
@@ -254,13 +289,13 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onSelectTab, fraudCou
                   <div>
                     <h4 className="text-slate-300 font-bold mb-2 flex items-center gap-2">
                       <FileCode className="w-4 h-4 text-emerald-400" />
-                      <span>Exposed Protocol Endpoints</span>
+                      <span>4 Declared UCP Transports (`dev.ucp.shopping`)</span>
                     </h4>
                     <div className="bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
-                      {Object.entries(ucpManifest.endpoints || {}).map(([name, endpoint]) => (
-                        <div key={name} className="flex items-center justify-between px-3.5 py-2 border-b border-slate-900 last:border-b-0 text-[11px]">
-                          <span className="text-slate-400 uppercase font-semibold">{name}</span>
-                          <span className="text-emerald-400 font-bold">{String(endpoint)}</span>
+                      {(ucpManifest.ucp?.services?.["dev.ucp.shopping"] || []).map((svc: any) => (
+                        <div key={svc.transport} className="flex items-center justify-between px-3.5 py-2 border-b border-slate-900 last:border-b-0 text-[11px] gap-2">
+                          <span className="text-indigo-300 uppercase font-bold shrink-0">{svc.transport}</span>
+                          <span className="text-emerald-400 font-bold truncate">{String(svc.endpoint)}</span>
                         </div>
                       ))}
                     </div>

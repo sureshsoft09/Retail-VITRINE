@@ -1,0 +1,107 @@
+# VITRINE Portable GCP Infrastructure & Data Manifest
+# Single source of truth for bootstrapping VITRINE into any fresh GCP project.
+version: "2.0.0"
+platform: "Google Cloud Platform"
+default_region: "us-central1"
+service_account: "vitrine-agent-sa"
+
+required_apis:
+  - run.googleapis.com
+  - aiplatform.googleapis.com
+  - bigquery.googleapis.com
+  - bigquerystorage.googleapis.com
+  - bigqueryconnection.googleapis.com
+  - storage.googleapis.com
+  - firestore.googleapis.com
+  - cloudbuild.googleapis.com
+  - artifactregistry.googleapis.com
+  - iam.googleapis.com
+  - firebase.googleapis.com
+
+service_account_roles:
+  - roles/aiplatform.user
+  - roles/bigquery.admin
+  - roles/datastore.user
+  - roles/storage.admin
+  - roles/run.invoker
+  - roles/iam.serviceAccountTokenCreator
+
+gcs_buckets:
+  - suffix: "retail-products"
+    purpose: "Multi-category product & care-label/spec imagery"
+  - suffix: "retail-temp"
+    purpose: "Ephemeral shopper photo uploads (auto-purged on cleanup)"
+  - suffix: "retail-outputs"
+    purpose: "Generated Virtual Try-On fit assurance previews (15m signed URL TTL)"
+  - suffix: "staging-agents"
+    purpose: "Vertex AI Agent Engine wheel staging bucket"
+
+firestore:
+  database: "(default)"
+  mode: "firestore-native"
+  collections:
+    - merchant_config
+    - carrier_sla_matrix
+    - inventory_nodes
+    - gate_condition_profiles
+    - products_catalog
+    - transaction_runs
+    - transactions
+    - unmet_demand_signals
+    - fraud_incidents
+    - shopper_wardrobe
+
+bigquery:
+  dataset: "vitrine_commerce"
+  location: "us-central1"
+  schema_file: "bq_schema.sql"
+  tables:
+    - products_catalog
+    - merchant_config_audit
+    - carrier_sla_matrix
+    - inventory_nodes
+    - gate_condition_profiles
+    - commitments
+    - transaction_runs
+    - unmet_demand_signals
+    - fraud_incidents
+
+cloud_run_services:
+  - name: "vitrine-bff"
+    dockerfile: "backend/deploy/bff.Dockerfile"
+    public: true
+    purpose: "Public BFF, Moment Parser, VTO Fit Assurance, Live Control Tower API"
+  - name: "vitrine-ucp"
+    dockerfile: "backend/deploy/ucp.Dockerfile"
+    public: true
+    purpose: "UCP 2026-08-25 4-Transport Gateway (REST, MCP JSON-RPC 2.0, A2A, Embedded) + AP2 Crypto"
+  - name: "vitrine-agents-host"
+    dockerfile: "agents/cloud_run_host/Dockerfile"
+    public: true
+    purpose: "ADK Host for Batch Enrichment, Buyer Trust Analyst, and Supplier Risk Sentinel"
+  - name: "vitrine-mcp-catalog"
+    path: "mcp-servers/catalog"
+    public: false
+    purpose: "MCP Catalog & Provenance Tool Server"
+  - name: "vitrine-mcp-promise"
+    path: "mcp-servers/promise"
+    public: false
+    purpose: "MCP Inventory, ATP & Transit Tool Server"
+  - name: "vitrine-mcp-commerce"
+    path: "mcp-servers/commerce"
+    public: false
+    purpose: "MCP Margin, Pricing & AP2 Policy Tool Server"
+
+vertex_ai:
+  reasoning_engine:
+    display_name: "vitrine-transaction"
+    model: "gemini-2.5-flash"
+    vto_model: "virtual-try-on-001"
+
+firebase_hosting:
+  public_dir: "Src/frontend/build"
+  routes:
+    - "/ (Merchant Control Tower & Demo Harness)"
+    - "/shopper (Mobile Shopper Agent & Zero-Scroll Decision Sheet)"
+    - "/embed/checkout/:checkout_id (UCP Embedded Transport Widget)"
+    - "/embed-demo (Host Moment Simulator)"

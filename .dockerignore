@@ -1,0 +1,17 @@
+.venv/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/.adk/
+**/session.db
+.git/
+.gitignore
+frontend/
+tests/
+scripts/
+**/*.log
+**/*.pptx
+**/*.docx
+*.egg-info/
+agents/build/
+agents/dist/

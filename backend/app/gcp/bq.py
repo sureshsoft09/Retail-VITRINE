@@ -14,7 +14,12 @@ class BigQueryClient:
     """Client for BigQuery operations with in-memory fallback for local execution."""
 
     def __init__(self, project_id: Optional[str] = None):
-        self.project_id = project_id or os.getenv("GCP_PROJECT_ID", "gcp-aibuildercup-project")
+        self.project_id = (
+            project_id
+            or os.getenv("GCP_PROJECT_ID")
+            or os.getenv("GOOGLE_CLOUD_PROJECT")
+            or "commerceagentathonproj"
+        )
         self.dataset_catalog = os.getenv("BQ_DATASET_CATALOG", "vitrine_commerce")
         self.dataset_ledger = os.getenv("BQ_DATASET_LEDGER", "vitrine_commerce")
         self.table_ledger = f"{self.project_id}.{self.dataset_ledger}.commitments"
@@ -22,6 +27,8 @@ class BigQueryClient:
         self._in_memory_ledger: List[Dict[str, Any]] = []
 
     def _get_client(self):
+        if os.getenv("VITRINE_OFFLINE_STORE", "").lower() in ("1", "true", "yes"):
+            return None
         if self._client is None:
             try:
                 from google.cloud import bigquery
@@ -33,99 +40,39 @@ class BigQueryClient:
 
 
     # --------------------------------------------------------------------------
-    # Product Brain: Raw vs Enriched Catalogue Search
+    # Product Brain: Raw vs Enriched Catalogue Search (Backed by Dual-Tier Store)
     # --------------------------------------------------------------------------
-    def search_catalogue(self, query: str, mode: str = "enriched") -> List[Dict[str, Any]]:
-        """Searches catalogue.
-        
+    def search_catalogue(
+        self,
+        query: str,
+        mode: str = "enriched",
+        vertical_id: Optional[str] = None,
+        max_price: Optional[float] = None,
+    ) -> List[Dict[str, Any]]:
+        """Searches the 21-SKU multi-category catalog across Apparel, Electronics & Grocery.
+
         Demonstrates the Product Brain value proposition:
-          - 'raw': Searches messy supplier text. Specific queries (e.g. 'French Cuffs', 'Mulberry Silk') return 0 results.
-          - 'enriched': Searches multimodal extracted & inferred attributes, matching with high confidence.
+          - 'raw': Searches incomplete supplier metadata.
+          - 'enriched': Searches Gemini Vision extracted attributes with full provenance.
+        Logs zero-match enriched queries as anonymized Assortment-Gap unmet demand signals.
         """
-        lower_query = query.lower()
+        from backend.app.gcp.store import vitrine_store
 
-        # Simulated catalogue dataset
-        raw_products = [
-            {
-                "sku": "SKU-4829-SILK-BLOUSE",
-                "title": "Ladies Evening Top - Cream",
-                "description": "Elegant formal shirt for special occasions. See label for care details.",
-                "price": 128.00,
-                "category": "apparel",
-                "raw_attributes": {
-                    "color": "Cream",
-                    "department": "Womens",
-                },
-                "enriched_attributes": {
-                    "fabric_composition": {
-                        "value": "100% Mulberry Silk",
-                        "confidence": 0.96,
-                        "provenance": "EXTRACTED_FROM_IMAGE",
-                        "source_uri": "gs://vitrine-media/sku-4829-care-label.jpg",
-                    },
-                    "sleeve_length": {
-                        "value": "French Cuffs",
-                        "confidence": 0.92,
-                        "provenance": "EXTRACTED_FROM_IMAGE",
-                        "source_uri": "gs://vitrine-media/sku-4829-front.jpg",
-                    },
-                    "care_instructions": {
-                        "value": "Dry Clean Only",
-                        "confidence": 0.95,
-                        "provenance": "EXTRACTED_FROM_IMAGE",
-                        "source_uri": "gs://vitrine-media/sku-4829-care-label.jpg",
-                    },
-                },
-            },
-            {
-                "sku": "SKU-4830-SILK-SHIRT",
-                "title": "Tailored Button-Down Blouse",
-                "description": "Pure silk women's classic long sleeve shirt.",
-                "price": 135.00,
-                "category": "apparel",
-                "raw_attributes": {
-                    "color": "Ivory",
-                    "department": "Womens",
-                },
-                "enriched_attributes": {
-                    "fabric_composition": {
-                        "value": "100% Mulberry Silk",
-                        "confidence": 0.98,
-                        "provenance": "DOCAI_SPEC_SHEET",
-                        "source_uri": "gs://vitrine-docs/spec-sheet-4830.pdf",
-                    },
-                    "fit": {
-                        "value": "Tailored Regular",
-                        "confidence": 0.89,
-                        "provenance": "INFERRED_FROM_ANALOGUES",
-                        "source_uri": "analogues:silhouette_cluster_9",
-                    },
-                },
-            },
-        ]
-
-        if mode == "raw":
-            # In raw mode, supplier text lacks 'mulberry silk' or 'french cuffs'
-            results = [
-                p for p in raw_products
-                if lower_query in p["title"].lower() or lower_query in p["description"].lower()
-            ]
-            return results
-
-        # In enriched mode, match against structured multimodal attributes!
-        results = []
-        for p in raw_products:
-            matched = False
-            if lower_query in p["title"].lower() or lower_query in p["description"].lower():
-                matched = True
-            for attr_name, attr_data in p["enriched_attributes"].items():
-                if lower_query in attr_data["value"].lower() or lower_query in attr_name.lower():
-                    matched = True
-            # Also match if query mentions "silk" or "cuffs"
-            if "silk" in lower_query and "silk" in p["sku"].lower():
-                matched = True
-            if matched:
-                results.append(p)
+        results = vitrine_store.search_products(
+            query=query,
+            mode=mode,
+            vertical_id=vertical_id,
+            max_price=max_price,
+        )
+        if mode == "enriched" and query and len(query.strip()) >= 3 and not results:
+            vitrine_store.record_unmet_demand({
+                "query_text": query.strip(),
+                "vertical_id": vertical_id or "apparel",
+                "missing_constraints": [query.strip()],
+                "max_price_usd": max_price or 0.0,
+                "reason": "ZERO_CATALOG_MATCH",
+                "estimated_lost_value_usd": max_price or 95.0,
+            })
         return results
 
     # --------------------------------------------------------------------------
@@ -193,15 +140,23 @@ class BigQueryClient:
             "current_hash": current_hash,
             "timestamp": now_iso,
             "sku": str(record_data["sku"]),
+            "vertical_id": str(record_data.get("vertical_id", "apparel")),
             "quantity": quantity,
             "unit_price": unit_price,
             "currency": str(record_data.get("currency", "USD")),
+            "realized_margin_pct": float(record_data.get("realized_margin_pct", 0.0)),
+            "discount_pct": float(record_data.get("discount_pct", 0.0)),
+            "fit_confidence": float(record_data.get("fit_confidence", 0.91)),
             "promised_delivery_date": delivery_date,
             "fulfilment_node_id": str(record_data.get("fulfilment_node_id", "DC-NORTH")),
             "carrier_id": str(record_data.get("carrier_id", "FedEx-Express")),
             "buyer_agent_id": str(record_data.get("buyer_agent_id", "buyer-agent-anonymous")),
+            "ucp_agent_profile": str(record_data.get("ucp_agent_profile", "https://vitrine-shopper.example/.well-known/ucp")),
             "mandate_id": str(record_data.get("mandate_id", "mandate-ap2-default")),
+            "checkout_hash": str(record_data.get("checkout_hash", current_hash[:32])),
             "gate_evaluation_id": str(record_data.get("gate_evaluation_id", "gate-eval-pass")),
+            "moment_latency_ms": int(record_data.get("moment_latency_ms", 0)),
+            "promise_kept": bool(record_data.get("promise_kept", True)),
         }
 
         # Persist directly into BigQuery dataset table: vitrine_commerce.commitments
@@ -231,9 +186,12 @@ class BigQueryClient:
                     SELECT 
                         commitment_id, sequence_num, txn_id, prev_hash, current_hash,
                         FORMAT_TIMESTAMP('%Y-%m-%dT%H:%M:%SZ', timestamp) as timestamp,
-                        sku, quantity, unit_price, currency,
+                        sku, vertical_id, quantity, unit_price, currency,
+                        realized_margin_pct, discount_pct, fit_confidence,
                         FORMAT_TIMESTAMP('%Y-%m-%dT%H:%M:%SZ', promised_delivery_date) as promised_delivery_date,
-                        fulfilment_node_id, carrier_id, buyer_agent_id, mandate_id, gate_evaluation_id
+                        fulfilment_node_id, carrier_id, buyer_agent_id,
+                        ucp_agent_profile, mandate_id, checkout_hash,
+                        gate_evaluation_id, moment_latency_ms, promise_kept
                     FROM `{self.table_ledger}`
                     ORDER BY sequence_num DESC
                     LIMIT {limit}

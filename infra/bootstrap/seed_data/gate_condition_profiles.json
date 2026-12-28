@@ -1,0 +1,77 @@
+[
+  {
+    "vertical_id": "apparel",
+    "display_name": "Apparel & Fashion",
+    "description": "11 universal commerce invariants plus Condition #12 Fit Assurance (Virtual Try-On confidence & return-risk margin pricing).",
+    "core_conditions_enabled": true,
+    "vertical_conditions": [
+      {
+        "condition_id": "COND_12_FIT_ASSURANCE",
+        "name": "Fit Assurance & Return-Risk Threshold",
+        "description": "Virtual Try-On / size confidence must meet merchant threshold; medium scores dynamically raise margin floor to price return risk.",
+        "enabled": true,
+        "metric": "fit_confidence_score",
+        "operator": ">=",
+        "threshold": 0.65,
+        "return_risk_multiplier": 14.0,
+        "ucp_extension": "com.cognizant.vitrine.fit_assurance"
+      }
+    ]
+  },
+  {
+    "vertical_id": "electronics",
+    "display_name": "Consumer Electronics & Accessories",
+    "description": "11 universal commerce invariants plus Conditions #12-13 for Hardware Compatibility Verification and Authorized Warranty Lock.",
+    "core_conditions_enabled": true,
+    "vertical_conditions": [
+      {
+        "condition_id": "COND_12_COMPATIBILITY_VERIFIED",
+        "name": "Hardware / Spec Compatibility Verified",
+        "description": "Required connector, wattage, or device compatibility must be verified from provenance-backed spec sheets (never guessed).",
+        "enabled": true,
+        "metric": "compatibility_verified",
+        "operator": "==",
+        "threshold": true,
+        "ucp_extension": "com.cognizant.vitrine.compatibility_check"
+      },
+      {
+        "condition_id": "COND_13_WARRANTY_AUTHENTICITY",
+        "name": "Authorized Warranty & Provenance Lock",
+        "description": "SKU must carry active manufacturer warranty coverage (>= 12 months) to prevent grey-market dispute exposure.",
+        "enabled": true,
+        "metric": "warranty_months",
+        "operator": ">=",
+        "threshold": 12,
+        "ucp_extension": "com.cognizant.vitrine.authenticity_lock"
+      }
+    ]
+  },
+  {
+    "vertical_id": "grocery_qcommerce",
+    "display_name": "Quick Commerce & Specialty Grocery",
+    "description": "11 universal commerce invariants plus Conditions #12-13 for Freshness Shelf-Life Window and Cold-Chain Delivery Slot Feasibility.",
+    "core_conditions_enabled": true,
+    "vertical_conditions": [
+      {
+        "condition_id": "COND_12_FRESHNESS_EXPIRY",
+        "name": "Minimum Freshness Shelf-Life Preserved",
+        "description": "Dispatched batch must retain at least 7 days of remaining shelf life at customer handoff.",
+        "enabled": true,
+        "metric": "freshness_days_remaining",
+        "operator": ">=",
+        "threshold": 7,
+        "ucp_extension": "com.cognizant.vitrine.freshness_guarantee"
+      },
+      {
+        "condition_id": "COND_13_COLD_CHAIN_SLOT",
+        "name": "Cold-Chain Carrier & 2-Hr Slot Verified",
+        "description": "Temperature-sensitive items must ship via cold-chain capable micro-fulfillment courier within SLA slot.",
+        "enabled": true,
+        "metric": "cold_chain_satisfied",
+        "operator": "==",
+        "threshold": true,
+        "ucp_extension": "com.cognizant.vitrine.cold_chain_sla"
+      }
+    ]
+  }
+]

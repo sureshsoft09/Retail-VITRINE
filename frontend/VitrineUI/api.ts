@@ -13,9 +13,9 @@ import {
   VtoTryOnResult,
 } from "./types";
 
-// Base URLs defaulting to live Google Cloud Run services
-const BFF_BASE = import.meta.env.VITE_BFF_API_URL || "https://vitrine-bff-285078287322.us-central1.run.app";
-const UCP_BASE = import.meta.env.VITE_UCP_API_URL || "https://vitrine-ucp-285078287322.us-central1.run.app";
+// Base URLs defaulting to local live services (or overridden via VITE_BFF_API_URL / VITE_UCP_API_URL)
+const BFF_BASE = import.meta.env.VITE_BFF_API_URL || "http://127.0.0.1:8080";
+const UCP_BASE = import.meta.env.VITE_UCP_API_URL || "http://127.0.0.1:8082";
 
 
 async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
@@ -360,29 +360,209 @@ export const api = {
     return res.records || [];
   },
 
-  // Commercial Rules Center policy & emergency controls
+  // Commercial Rules Center policy & emergency controls (Live Firestore + BigQuery Audit)
+  async getAutonomyPolicy(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/autonomy`);
+  },
+
+  async updateAutonomyPolicy(updates: Record<string, any>): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/autonomy`, {
+      method: "PUT",
+      body: JSON.stringify(updates),
+    });
+  },
+
   async updatePolicies(policies: {
     max_order_usd: number;
     max_discount_pct: number;
     margin_floor_pct: number;
     kill_switch_active: boolean;
+    min_fit_confidence?: number;
+    active_vertical?: string;
   }): Promise<any> {
-    return fetchJson(`${BFF_BASE}/api/admin/policies`, {
-      method: "POST",
+    return fetchJson(`${BFF_BASE}/api/admin/autonomy`, {
+      method: "PUT",
       body: JSON.stringify(policies),
     });
   },
 
   async toggleKillSwitch(active: boolean): Promise<any> {
-    return fetchJson(`${BFF_BASE}/api/admin/killswitch`, {
+    return fetchJson(`${BFF_BASE}/api/admin/killswitch?active=${active}`, {
       method: "POST",
-      body: JSON.stringify({ active }),
     });
   },
 
-  // UCP Capability Discovery
+  // UCP Capability Discovery (Conformant UCP 2026-08-25 · 4 Transports + EC P-256 JWK)
   async getUCPCapabilities(): Promise<any> {
-    return fetchJson(`${UCP_BASE}/.well-known/ucp`);
+    try {
+      return await fetchJson(`${BFF_BASE}/.well-known/ucp`);
+    } catch {
+      return fetchJson(`${UCP_BASE}/.well-known/ucp`);
+    }
+  },
+
+  async getA2AAgentCard(): Promise<any> {
+    try {
+      return await fetchJson(`${BFF_BASE}/.well-known/agent-card.json`);
+    } catch {
+      return fetchJson(`${UCP_BASE}/.well-known/agent-card.json`);
+    }
+  },
+
+  // Live Data-Driven Control Tower Telemetry, Expected Impact Popup & Merchant Voice Ops
+  async getLiveControlTowerMetrics(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/control-tower/live-metrics`);
+  },
+
+  async getExpectedImpact(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/control-tower/expected-impact`);
+  },
+
+  async askMerchantVoiceOps(question: string): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/control-tower/voice-query`, {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    });
+  },
+
+  // Multi-Category Catalog (21 SKUs across Apparel / Electronics / Grocery) & Live Gemini Vision Re-Index
+  async listCatalogProducts(verticalId?: string, indexingStatus?: string): Promise<any> {
+    const params = new URLSearchParams();
+    if (verticalId && verticalId !== "all") params.set("vertical_id", verticalId);
+    if (indexingStatus) params.set("indexing_status", indexingStatus);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return fetchJson(`${BFF_BASE}/api/catalogue/products${qs}`);
+  },
+
+  getProductImageUrl(imageUrl?: string, sku?: string): string {
+    if (!imageUrl && sku) return `${BFF_BASE}/api/catalogue/products/${encodeURIComponent(sku)}/image`;
+    if (!imageUrl) return "";
+    if (imageUrl.startsWith("http")) return imageUrl;
+    return `${BFF_BASE}${imageUrl.startsWith("/") ? imageUrl : "/" + imageUrl}`;
+  },
+
+  async resetDemoArrivals(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/catalogue/reset-arrivals`, { method: "POST" });
+  },
+
+  async reindexCatalog(skus?: string[]): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/catalogue/reindex`, {
+      method: "POST",
+      body: JSON.stringify({ skus: skus || null }),
+    });
+  },
+
+  // Multimodal Moment Parser & End-to-End Mobile Shopper Agent Flow (/shopper)
+  async parseMomentImage(formData: FormData): Promise<any> {
+    const res = await fetch(`${BFF_BASE}/api/moment/parse-image`, {
+      method: "POST",
+      body: formData,
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async executeMoment(payload: {
+    prompt?: string;
+    input_mode?: string;
+    preset_moment?: string;
+    apply_wardrobe?: boolean;
+    user_id?: string;
+    pincode?: string;
+    requested_discount_pct?: number;
+    fit_confidence_score?: number;
+    persona?: string;
+    execution_mode?: "live_multi_agent" | "fast_deterministic";
+  }): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/moment/execute`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Shopper Wardrobe Context Memory
+  async getShopperWardrobe(userId: string = "demo-shopper"): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/shopper/wardrobe/${encodeURIComponent(userId)}`);
+  },
+
+  async saveShopperWardrobe(userId: string, data: Record<string, any>): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/shopper/wardrobe/${encodeURIComponent(userId)}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async clearShopperWardrobe(userId: string = "demo-shopper"): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/shopper/wardrobe/${encodeURIComponent(userId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  // Real UCP 2026-08-25 Checkout & Mock Wallet AP2 Cryptographic Signing (/embed-demo & /shopper)
+  async createUCPCheckout(payload: {
+    sku: string;
+    quantity?: number;
+    pincode?: string;
+    requested_discount_pct?: number;
+    fit_confidence_score?: number;
+    persona?: string;
+    input_mode?: string;
+    execution_mode?: "live_multi_agent" | "fast_deterministic";
+  }): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/ucp/checkout/create`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async getUCPCheckout(checkoutId: string): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/ucp/checkout/${encodeURIComponent(checkoutId)}`);
+  },
+
+  async signAndCompleteUCPCheckout(
+    checkoutId: string,
+    payload?: {
+      authorization_channel?: string;
+      attack_mode?: "none" | "tamper" | "forged" | "replay";
+      buyer_profile?: string;
+    }
+  ): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/ucp/checkout/${encodeURIComponent(checkoutId)}/sign-and-complete`, {
+      method: "POST",
+      body: JSON.stringify(payload || { authorization_channel: "device_biometric", attack_mode: "none" }),
+    });
+  },
+
+  // Firestore Admin Tables (Carrier SLAs, Inventory Nodes, Pluggable Vertical Gate Profiles) & Underwriting Pack
+  async listCarrierSlas(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/carrier-slas`);
+  },
+
+  async upsertCarrierSla(sla: Record<string, any>): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/carrier-slas`, {
+      method: "PUT",
+      body: JSON.stringify(sla),
+    });
+  },
+
+  async listInventoryNodes(sku?: string): Promise<any> {
+    const qs = sku ? `?sku=${encodeURIComponent(sku)}` : "";
+    return fetchJson(`${BFF_BASE}/api/admin/inventory${qs}`);
+  },
+
+  async listGateProfiles(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/gate-profiles`);
+  },
+
+  async updateGateProfile(verticalId: string, profile: Record<string, any>): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/admin/gate-profiles/${encodeURIComponent(verticalId)}`, {
+      method: "PUT",
+      body: JSON.stringify(profile),
+    });
+  },
+
+  async getUnderwritingPack(): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/ledger/underwriting-pack`);
   },
 
   // UCP Accept Offer Endpoint with automatic fallback to BFF /api/admin/ledger/commit
@@ -655,7 +835,7 @@ export const api = {
           merchant: {
             merchant_id: "merchant_vitrine_haute_couture",
             name: "VITRINE Autonomous Commerce",
-            domain: "vitrine-merchant-commerce.web.app",
+            domain: "vitrine-commerce-hub.web.app",
           },
           order: {
             currency: "USD",

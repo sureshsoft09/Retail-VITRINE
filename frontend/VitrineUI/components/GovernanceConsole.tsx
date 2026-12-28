@@ -42,6 +42,13 @@ export const GovernanceConsole: React.FC<GovernanceConsoleProps> = ({
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
+  // Live Firestore Vertical Gate Profiles, Fit Assurance #12, Carrier SLA Matrix & Inventory Nodes
+  const [activeVertical, setActiveVertical] = useState<string>("apparel");
+  const [minFitConfidence, setMinFitConfidence] = useState<number>(0.65);
+  const [gateProfiles, setGateProfiles] = useState<any[]>([]);
+  const [carrierSlas, setCarrierSlas] = useState<any[]>([]);
+  const [inventoryRows, setInventoryRows] = useState<any[]>([]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setIsDrawerOpen(false);
@@ -49,6 +56,29 @@ export const GovernanceConsole: React.FC<GovernanceConsoleProps> = ({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+
+  useEffect(() => {
+    Promise.all([
+      api.getAutonomyPolicy().catch(() => null),
+      api.listGateProfiles().catch(() => null),
+      api.listCarrierSlas().catch(() => null),
+      api.listInventoryNodes().catch(() => null),
+    ]).then(([cfg, profs, slas, inv]) => {
+      if (cfg) {
+        setPolicySliders({
+          maxOrderUSD: cfg.max_order_usd ?? 250,
+          discountCapPct: cfg.max_discount_pct ?? 15,
+          marginFloorPct: cfg.margin_floor_pct ?? 18,
+        });
+        if (typeof cfg.kill_switch_active === "boolean") setKillSwitchActive(cfg.kill_switch_active);
+        if (cfg.active_vertical) setActiveVertical(cfg.active_vertical);
+        if (typeof cfg.min_fit_confidence === "number") setMinFitConfidence(cfg.min_fit_confidence);
+      }
+      if (profs?.profiles) setGateProfiles(profs.profiles);
+      if (slas?.corridors) setCarrierSlas(slas.corridors);
+      if (inv?.inventory) setInventoryRows(inv.inventory);
+    });
+  }, [setPolicySliders, setKillSwitchActive]);
 
   const handleSaveCommercialRules = async () => {
     setSaving(true);
@@ -58,6 +88,8 @@ export const GovernanceConsole: React.FC<GovernanceConsoleProps> = ({
         max_discount_pct: discountCapPct,
         margin_floor_pct: marginFloorPct,
         kill_switch_active: killSwitchActive,
+        min_fit_confidence: minFitConfidence,
+        active_vertical: activeVertical,
       });
     } catch {
       // local store already updated
@@ -65,7 +97,7 @@ export const GovernanceConsole: React.FC<GovernanceConsoleProps> = ({
       setTimeout(() => {
         setSaving(false);
         setSavedBanner(
-          `Autonomy Governance Updated: Max Autonomous Order $${maxOrderUSD} · Discount Cap ${discountCapPct}% · Minimum Margin Floor ${marginFloorPct}%`
+          `Saved to Firestore (commerceagentathonproj): Max Order $${maxOrderUSD} · Discount Cap ${discountCapPct}% · Margin Floor ${marginFloorPct}% · Fit #12 >= ${(minFitConfidence * 100).toFixed(0)}% · Active Vertical: ${activeVertical}`
         );
       }, 250);
     }
@@ -802,6 +834,147 @@ export const GovernanceConsole: React.FC<GovernanceConsoleProps> = ({
               </tr>
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* SECTION 3: PLUGGABLE VERTICAL GATE ADAPTER (11 CORE + VERTICAL #12/13) & FIT ASSURANCE #12 */}
+      <div className="bg-white border border-ivory-300 rounded-2xl p-6 shadow-enterprise space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-ivory-200 pb-4">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sage-50 text-sage-800 border border-sage-200">
+              Configurable Vertical Strategy · Firestore gate_condition_profiles
+            </span>
+            <h3 className="font-serif font-bold text-xl text-ink-900 mt-1">
+              Pluggable Vertical Gate Adapter (11 Core Invariants + Vertical Pack #12–13)
+            </h3>
+            <p className="text-xs text-ink-600 mt-0.5">
+              Switch verticals without forking the codebase—11 core invariants stay locked while vertical conditions plug in dynamically from Firestore.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 bg-ivory-50 p-2 rounded-xl border border-ivory-300 text-xs">
+            <span className="font-bold text-ink-700">Fit #12 Min Confidence:</span>
+            <input
+              type="range"
+              min={0.5}
+              max={0.95}
+              step={0.05}
+              value={minFitConfidence}
+              onChange={(e) => setMinFitConfidence(Number(e.target.value))}
+              className="w-24 accent-[#2D6A4F]"
+            />
+            <span className="font-mono font-bold text-sage-800">{Math.round(minFitConfidence * 100)}%</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {(gateProfiles.length > 0
+            ? gateProfiles
+            : [
+                { vertical_id: "apparel", display_name: "Apparel & Luxury Fashion", description: "11 Core + COND_12 Fit Assurance", vertical_conditions: [{ condition_id: "COND_12_FIT_ASSURANCE", name: "Fit Assurance #12" }] },
+                { vertical_id: "electronics", display_name: "Consumer Electronics", description: "11 Core + Compatibility & Warranty", vertical_conditions: [{ condition_id: "COND_12_COMPATIBILITY_SPEC", name: "Spec Compatibility" }, { condition_id: "COND_13_WARRANTY_COVERAGE", name: "Warranty >= 12m" }] },
+                { vertical_id: "grocery_qcommerce", display_name: "Quick-Commerce Grocery", description: "11 Core + Freshness >= 7d & Cold-Chain", vertical_conditions: [{ condition_id: "COND_12_FRESHNESS_EXPIRY", name: "Freshness >= 7d" }, { condition_id: "COND_13_COLD_CHAIN", name: "Cold-Chain Carrier" }] },
+              ]
+          ).map((prof: any) => {
+            const isActive = activeVertical === prof.vertical_id;
+            return (
+              <div
+                key={prof.vertical_id}
+                onClick={() => setActiveVertical(prof.vertical_id)}
+                className={`p-4 rounded-xl border-2 transition-all cursor-pointer ${
+                  isActive ? "bg-sage-50/70 border-[#2D6A4F]" : "bg-ivory-50 border-ivory-200 hover:border-ivory-400"
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="font-serif font-bold text-sm text-ink-900">{prof.display_name}</span>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isActive ? "bg-[#2D6A4F] text-white" : "bg-white text-ink-600 border border-ivory-300"}`}>
+                    {11 + (prof.vertical_conditions?.length || 0)} Checks
+                  </span>
+                </div>
+                <p className="text-[11px] text-ink-600 mb-2">{prof.description}</p>
+                <div className="flex flex-wrap gap-1">
+                  {(prof.vertical_conditions || []).map((c: any) => (
+                    <span key={c.condition_id} className="text-[10px] font-mono px-2 py-0.5 rounded bg-white border border-ivory-300 text-ink-800">
+                      {c.condition_id}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* SECTION 4: LIVE FIRESTORE CARRIER SLA MATRIX & INVENTORY NODES */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="bg-white border border-ivory-300 rounded-2xl p-5 shadow-enterprise space-y-3">
+          <div className="flex items-center justify-between border-b border-ivory-200 pb-2.5">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-sage-800">Firestore · carrier_sla_matrix</span>
+              <h4 className="font-serif font-bold text-base text-ink-900">Live Carrier Delivery SLAs ({carrierSlas.length} Corridors)</h4>
+            </div>
+          </div>
+          <div className="overflow-x-auto max-h-64">
+            <table className="w-full text-left text-[11px]">
+              <thead className="bg-ivory-50 text-ink-500 uppercase text-[10px]">
+                <tr>
+                  <th className="py-2 px-2">Node</th>
+                  <th className="py-2 px-2">Zone</th>
+                  <th className="py-2 px-2">Carrier</th>
+                  <th className="py-2 px-2">Transit</th>
+                  <th className="py-2 px-2">Ship $</th>
+                  <th className="py-2 px-2">Cold</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ivory-200">
+                {carrierSlas.map((s: any) => (
+                  <tr key={s.corridor_id} className="hover:bg-ivory-50">
+                    <td className="py-2 px-2 font-mono font-bold text-ink-900">{s.fulfilment_node_id}</td>
+                    <td className="py-2 px-2 font-mono">{s.destination_zone}</td>
+                    <td className="py-2 px-2">{s.carrier_id}</td>
+                    <td className="py-2 px-2">{s.base_transit_hours}h</td>
+                    <td className="py-2 px-2 font-mono">${Number(s.shipping_cost).toFixed(2)}</td>
+                    <td className="py-2 px-2">{s.cold_chain_capable ? "❄️ Yes" : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="bg-white border border-ivory-300 rounded-2xl p-5 shadow-enterprise space-y-3">
+          <div className="flex items-center justify-between border-b border-ivory-200 pb-2.5">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-berry-800">Firestore · inventory_nodes</span>
+              <h4 className="font-serif font-bold text-base text-ink-900">Live Multi-Node ATP & Landed Costs ({inventoryRows.length} Rows)</h4>
+            </div>
+          </div>
+          <div className="overflow-x-auto max-h-64">
+            <table className="w-full text-left text-[11px]">
+              <thead className="bg-ivory-50 text-ink-500 uppercase text-[10px]">
+                <tr>
+                  <th className="py-2 px-2">SKU</th>
+                  <th className="py-2 px-2">Node</th>
+                  <th className="py-2 px-2">ATP</th>
+                  <th className="py-2 px-2">COGS</th>
+                  <th className="py-2 px-2">Freshness</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ivory-200">
+                {inventoryRows.slice(0, 14).map((r: any) => {
+                  const atp = Math.max(0, Number(r.on_hand) - Number(r.reserved) - Number(r.safety_stock));
+                  return (
+                    <tr key={r.inventory_id} className="hover:bg-ivory-50">
+                      <td className="py-2 px-2 font-mono font-bold text-ink-900">{r.sku}</td>
+                      <td className="py-2 px-2 font-mono">{r.fulfilment_node_id}</td>
+                      <td className="py-2 px-2 font-bold text-sage-800">{atp}</td>
+                      <td className="py-2 px-2 font-mono">${Number(r.landed_cost).toFixed(2)}</td>
+                      <td className="py-2 px-2">{r.freshness_days_remaining != null ? `${r.freshness_days_remaining}d` : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
