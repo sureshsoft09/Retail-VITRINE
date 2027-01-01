@@ -10,8 +10,8 @@
     "currency": "USD",
     "indexing_status": "ENRICHED",
     "demo_arrival": false,
-    "image_gcs_uri": "gs://gcp-aibuildercup-project-retail-products/products/SHIRT-2001.jpg",
-    "image_url": "/api/vto/products/SHIRT-2001/image",
+    "image_gcs_uri": "gs://commerceagentathonproj-retail-products/products/SKU-4829-SILK-BLOUSE.jpg",
+    "image_url": "/api/catalogue/products/SKU-4829-SILK-BLOUSE/image",
     "sizes": ["XS", "S", "M", "L"],
     "color": "Cream",
     "raw_attributes": {
@@ -43,8 +43,8 @@
     "currency": "USD",
     "indexing_status": "ENRICHED",
     "demo_arrival": false,
-    "image_gcs_uri": "gs://gcp-aibuildercup-project-retail-products/products/SHIRT-2001.jpg",
-    "image_url": "/api/vto/products/SHIRT-2001/image",
+    "image_gcs_uri": "gs://commerceagentathonproj-retail-products/products/SKU-4830-SILK-SHIRT.jpg",
+    "image_url": "/api/catalogue/products/SKU-4830-SILK-SHIRT/image",
     "sizes": ["S", "M", "L", "XL"],
     "color": "Ivory",
     "raw_attributes": {

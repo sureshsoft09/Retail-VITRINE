@@ -315,254 +315,149 @@ export const ProductBrain: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6">
-      {/* TOP HEADER & VISUAL STORY STEPPER */}
-      <div className="bg-white border border-ivory-300 rounded-2xl p-6 shadow-enterprise-md space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-ivory-200 pb-4">
+    <div className="space-y-5">
+      {/* COMPACT OPTION 1 HEADER & LIVE FIRESTORE CATALOG COVERAGE */}
+      <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-berry-50 text-berry-800 border border-berry-200">
-                Product Brain · Discoverability Engine
-              </span>
-              <span className="text-xs text-ink-500 font-medium">
-                Agentic Catalog Readiness, Attribute Enrichment & Virtual Try-On Studio
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-serif font-bold text-xl text-[#141413]">
+                Product Brain
+              </h2>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#15803D] border border-[#BBF7D0]">
+                {coverageSummary?.enriched_skus ?? 15}/{coverageSummary?.total_skus ?? 21} Agent-Ready ({coverageSummary?.coverage_pct ?? 71.4}%)
               </span>
             </div>
-            <h2 className="font-serif font-bold text-2xl text-ink-900 mt-1.5">
-              Can AI Buyer Agents and Customers Discover Our Products?
-            </h2>
-            <p className="text-xs text-ink-600 mt-1 max-w-3xl">
-              <strong className="text-ink-900">AI Buyer Agents</strong> filter out products that lack verified fabric composition, exact garment measurements, or care instructions. <strong className="text-ink-900">Product Brain</strong> enriches incomplete supplier feeds into structured, agent-discoverable catalog intelligence.
+            <p className="text-xs text-[#6B665E] mt-0.5">
+              Gemini Vision attribute extraction turning raw supplier feeds into structured, agent-discoverable catalog intelligence.
             </p>
           </div>
 
-          {/* Toggle Between Raw Catalog & Product Brain Enriched + Live Reset / Re-Index */}
+          {/* Toggle Raw vs Enriched + Live Reset / Re-Index */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex rounded-xl bg-ivory-100 p-1 border border-ivory-300">
+            <div className="inline-flex rounded-xl bg-[#F8F7F4] p-1 border border-[#E6E2D8]">
               <button
                 onClick={() => setBrainMode("raw")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
                   !isEnriched
-                    ? "bg-white text-ink-900 shadow-xs border border-ivory-300"
-                    : "text-ink-600 hover:text-ink-900"
+                    ? "bg-white text-[#141413] shadow-2xs border border-[#E6E2D8]"
+                    : "text-[#6B665E] hover:text-[#141413]"
                 }`}
               >
-                <EyeOff className="w-3.5 h-3.5 text-gold-600" />
+                <EyeOff className="w-3.5 h-3.5 text-[#B45309]" />
                 <span>Raw Feed</span>
               </button>
               <button
                 onClick={() => setBrainMode("enriched")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
                   isEnriched
-                    ? "bg-[#7B2D53] text-white shadow-xs"
-                    : "text-berry-800 hover:bg-berry-50"
+                    ? "bg-[#141413] text-white shadow-2xs"
+                    : "text-[#6B665E] hover:text-[#141413]"
                 }`}
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Enriched ({coverageSummary?.coverage_pct ?? 71.4}%)</span>
+                <Sparkles className="w-3.5 h-3.5 text-[#86EFAC]" />
+                <span>Enriched</span>
               </button>
             </div>
 
             <button
               onClick={handleResetArrivals}
               disabled={resetting}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-ivory-100 text-ink-800 border border-ivory-300 text-xs font-bold transition-all cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE4] text-[#141413] border border-[#E6E2D8] text-xs font-semibold transition-all cursor-pointer disabled:opacity-60"
             >
-              <RotateCcw className={`w-3.5 h-3.5 text-gold-700 ${resetting ? "animate-spin" : ""}`} />
-              <span>{resetting ? "Resetting..." : "Simulate New Arrivals (Reset)"}</span>
+              <RotateCcw className={`w-3.5 h-3.5 text-[#B45309] ${resetting ? "animate-spin" : ""}`} />
+              <span>{resetting ? "Resetting..." : "Simulate Arrivals"}</span>
             </button>
 
             <button
               onClick={handleReindexPending}
               disabled={enriching}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2D6A4F] hover:bg-[#1E4D38] text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold shadow-2xs transition-all cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${enriching ? "animate-spin" : ""}`} />
               <span>
                 {enriching
-                  ? "Re-Indexing with Gemini Vision..."
+                  ? "Re-Indexing..."
                   : `Re-Index Pending (${coverageSummary?.raw_pending_skus ?? 6})`}
               </span>
             </button>
           </div>
         </div>
 
+        {/* COMPACT 4-KPI LIVE TELEMETRY STRIP */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-[#F0ECE3]">
+          <div className="px-3 py-2 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">Live Catalog</div>
+            <div className="text-base font-serif font-bold text-[#141413] mt-0.5">
+              {coverageSummary?.total_skus ?? products.length} SKUs <span className="text-[11px] font-sans font-normal text-[#6B665E]">· 3 Verticals</span>
+            </div>
+          </div>
+          <div className="px-3 py-2 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">Agent Coverage</div>
+            <div className={`text-base font-serif font-bold mt-0.5 ${isEnriched ? "text-[#15803D]" : "text-[#B45309]"}`}>
+              {isEnriched ? `${coverageSummary?.coverage_pct ?? 71.4}%` : "41.0%"} <span className="text-[11px] font-sans font-normal text-[#6B665E]">{isEnriched ? "Enriched" : "Raw Only"}</span>
+            </div>
+          </div>
+          <div className="px-3 py-2 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">Pending Vision Index</div>
+            <div className="text-base font-serif font-bold text-[#141413] mt-0.5">
+              {coverageSummary?.raw_pending_skus ?? 6} SKUs
+            </div>
+          </div>
+          <div className="px-3 py-2 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">Search Lift</div>
+            <div className={`text-base font-serif font-bold mt-0.5 ${isEnriched ? "text-[#15803D]" : "text-[#B91C1C]"}`}>
+              {liveSearchStats.enriched} Enriched <span className="text-[11px] font-sans font-normal text-[#6B665E]">vs {liveSearchStats.raw} Raw</span>
+            </div>
+          </div>
+        </div>
+
         {actionBanner && (
-          <div className="p-3 rounded-xl bg-sage-50 border border-sage-200 text-sage-900 text-xs font-semibold flex items-center justify-between gap-2">
+          <div className="px-3.5 py-2.5 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#14532D] text-xs font-medium flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-sage-700 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
               <span>{actionBanner}</span>
             </div>
-            <button onClick={() => setActionBanner(null)} className="underline text-sage-700 text-[11px] cursor-pointer">
+            <button onClick={() => setActionBanner(null)} className="underline text-[#15803D] text-[11px] cursor-pointer">
               Dismiss
             </button>
           </div>
         )}
-
-        {/* 4-STAGE VISUAL STORY: Before Enhancement -> Missing Attributes -> Enhanced Catalog -> Products Become Discoverable */}
-        <div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500 mb-2">
-            Catalog Discoverability Journey
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {storySteps.map((st, idx) => (
-              <div
-                key={st.step}
-                onClick={() =>
-                  st.step <= 2 ? setBrainMode("raw") : handleEnhanceCatalog()
-                }
-                className={`p-3 rounded-xl border transition-all cursor-pointer relative flex flex-col justify-between h-full ${
-                  st.step >= 3 && isEnriched
-                    ? "bg-sage-50/70 border-sage-300"
-                    : st.step <= 2 && !isEnriched
-                    ? "bg-gold-50/70 border-gold-300"
-                    : "bg-ivory-50 border-ivory-200"
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-ink-500">
-                      Stage {st.step}
-                    </span>
-                    <span
-                      className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${
-                        st.step >= 3 && isEnriched
-                          ? "bg-sage-100 text-sage-800 border-sage-300"
-                          : st.step <= 2 && !isEnriched
-                          ? "bg-gold-100 text-gold-800 border-gold-300"
-                          : "bg-white text-ink-600 border-ivory-300"
-                      }`}
-                    >
-                      {st.metric}
-                    </span>
-                  </div>
-                  <div className="text-xs font-serif font-bold text-ink-900 leading-snug">
-                    {st.title}
-                  </div>
-                </div>
-                <p className="text-[11px] text-ink-600 mt-1 leading-snug">
-                  {st.desc}
-                </p>
-                {idx < storySteps.length - 1 && (
-                  <ArrowRight className="hidden lg:block w-3.5 h-3.5 text-ink-400 absolute -right-2.5 top-1/2 -translate-y-1/2 z-10 bg-white rounded-full shadow-xs" />
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* 5 MERCHANDISING OUTCOME PILLARS */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-1">
-          <div className="p-3.5 rounded-xl bg-ivory-50 border border-ivory-200">
-            <div className="text-[10px] font-bold uppercase text-ink-500">
-              1. Product Catalog
-            </div>
-            <div className="text-lg font-serif font-bold text-ink-900 mt-0.5">
-              1,240 SKUs
-            </div>
-            <div className="text-[11px] text-ink-600">
-              Luxury Silk & Linen Collection
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-ivory-50 border border-ivory-200">
-            <div className="text-[10px] font-bold uppercase text-ink-500">
-              2. Product Completeness
-            </div>
-            <div
-              className={`text-lg font-serif font-bold mt-0.5 ${
-                isEnriched ? "text-sage-700" : "text-gold-700"
-              }`}
-            >
-              {isEnriched ? "92% Complete" : "41% Complete"}
-            </div>
-            <div className="text-[11px] text-ink-600">
-              {isEnriched
-                ? "+51% attribute coverage gain"
-                : "59% of buyer attributes missing"}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-ivory-50 border border-ivory-200">
-            <div className="text-[10px] font-bold uppercase text-ink-500">
-              3. Catalog Readiness
-            </div>
-            <div
-              className={`text-lg font-serif font-bold mt-0.5 ${
-                isEnriched ? "text-sage-700" : "text-clay-700"
-              }`}
-            >
-              {isEnriched ? "Agent & Buyer Ready" : "Not Ready"}
-            </div>
-            <div className="text-[11px] text-ink-600">
-              {isEnriched
-                ? "Verified sizing, fiber & care"
-                : "Unverified sizing & care"}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-ivory-50 border border-ivory-200">
-            <div className="text-[10px] font-bold uppercase text-ink-500">
-              4. Discoverability
-            </div>
-            <div
-              className={`text-lg font-serif font-bold mt-0.5 ${
-                isEnriched ? "text-sage-700" : "text-clay-700"
-              }`}
-            >
-              {isEnriched ? "3 of 3 Styles Found" : "0 of 3 Styles Found"}
-            </div>
-            <div className="text-[11px] text-ink-600">
-              For specific buyer queries
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-ivory-50 border border-ivory-200 col-span-2 sm:col-span-1">
-            <div className="text-[10px] font-bold uppercase text-ink-500">
-              5. Product Enrichment
-            </div>
-            <div className="text-lg font-serif font-bold text-berry-800 mt-0.5">
-              18 Attributes / SKU
-            </div>
-            <div className="text-[11px] text-ink-600">
-              From labels, photos & mill certs
-            </div>
-          </div>
-        </div>
       </div>
 
-      {/* HIGHLIGHTED & PROMINENT: LIVE CUSTOMER & PERSONAL SHOPPER SEARCH TEST */}
+      {/* HIGHLIGHTED: LIVE CUSTOMER & PERSONAL SHOPPER SEARCH TEST */}
       <div
-        className={`rounded-2xl border-2 p-5 sm:p-6 shadow-enterprise-md transition-all ${
+        className={`rounded-2xl border p-5 shadow-xs transition-all ${
           isEnriched
-            ? "bg-gradient-to-br from-white via-sage-50/30 to-white border-sage-300"
-            : "bg-gradient-to-br from-white via-gold-50/40 to-white border-gold-300"
+            ? "bg-white border-[#BBF7D0]"
+            : "bg-white border-[#FDE68A]"
         }`}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-ivory-200/80 pb-3.5 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 mb-3.5 border-b border-[#F0ECE3]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-berry-50 text-berry-800 border border-berry-200 flex items-center justify-center shrink-0">
-              <Search className="w-4 h-4 text-berry-700" />
+            <div className="w-8 h-8 rounded-xl bg-[#EEF2FF] text-[#4338CA] border border-[#C7D2FE] flex items-center justify-center shrink-0">
+              <Search className="w-4 h-4" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-berry-800 px-2 py-0.5 rounded-full bg-berry-50 border border-berry-200">
-                  Live Search Benchmark
-                </span>
-                <span className="text-xs text-ink-500 font-medium">Inbound Shopper & AI Agent Intent Simulator</span>
-              </div>
-              <h3 className="font-serif font-bold text-lg text-ink-900 mt-0.5">
+              <h3 className="font-serif font-bold text-base text-[#141413]">
                 Live Customer & Personal Shopper Search Test
               </h3>
+              <p className="text-[11px] text-[#6B665E]">
+                Compare live Firestore discoverability between Raw Supplier Feed and Product Brain Enriched Index.
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {isEnriched ? (
-              <span className="px-3 py-1.5 rounded-full bg-sage-100 text-sage-800 border border-sage-300 text-xs font-bold flex items-center gap-1.5 shadow-xs">
-                <CheckCircle2 className="w-4 h-4 text-sage-600" />
-                <span>{liveSearchStats.enriched} Live Firestore Matches (vs {liveSearchStats.raw} Raw)</span>
+              <span className="px-3 py-1 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#BBF7D0] text-xs font-bold flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{liveSearchStats.enriched} Enriched Matches (vs {liveSearchStats.raw} Raw)</span>
               </span>
             ) : (
-              <span className="px-3 py-1.5 rounded-full bg-gold-100 text-gold-900 border border-gold-300 text-xs font-bold flex items-center gap-1.5 shadow-xs">
-                <AlertCircle className="w-4 h-4 text-gold-700" />
-                <span>{liveSearchStats.raw} Raw Matches ({liveSearchStats.enriched} Available When Enriched)</span>
+              <span className="px-3 py-1 rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A] text-xs font-bold flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5" />
+                <span>{liveSearchStats.raw} Raw ({liveSearchStats.enriched} When Enriched)</span>
               </span>
             )}
           </div>
@@ -572,132 +467,100 @@ export const ProductBrain: React.FC = () => {
         <div className="space-y-3">
           <div className="flex flex-col sm:flex-row gap-2.5">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-ink-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#6B665E] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-ivory-300 text-xs font-medium text-ink-900 focus:outline-none focus:border-berry-500 shadow-xs"
-                placeholder="Search across Apparel, Electronics & Grocery (e.g. Mulberry Silk, 140W GaN, Cold-Chain Matcha)..."
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8] text-xs font-medium text-[#141413] focus:outline-none focus:bg-white focus:border-[#4338CA]"
+                placeholder="Search Apparel, Electronics, or Grocery (e.g. Mulberry Silk, 140W GaN, Gluten-Free Pasta)..."
               />
             </div>
             {!isEnriched ? (
               <button
                 onClick={handleEnhanceCatalog}
-                className="px-5 py-2.5 rounded-xl bg-[#7B2D53] hover:bg-berry-800 text-white text-xs font-bold flex items-center justify-center gap-2 shrink-0 cursor-pointer shadow-md transition-all hover:scale-[1.01]"
+                className="px-4 py-2.5 rounded-xl bg-[#141413] hover:bg-black text-white text-xs font-semibold flex items-center justify-center gap-2 shrink-0 cursor-pointer transition-all"
               >
-                <Wand2 className="w-4 h-4" />
-                <span>Switch to Enriched & Re-Index</span>
+                <Wand2 className="w-3.5 h-3.5 text-[#86EFAC]" />
+                <span>Enable Enriched & Re-Index</span>
               </button>
             ) : (
               <button
                 onClick={() => setBrainMode("raw")}
-                className="px-4 py-2.5 rounded-xl bg-ivory-100 hover:bg-ivory-200 text-ink-800 border border-ivory-300 text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-all"
+                className="px-4 py-2.5 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE4] text-[#141413] border border-[#E6E2D8] text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-all"
               >
-                <EyeOff className="w-3.5 h-3.5 text-gold-700" />
-                <span>Compare Raw Feed ({liveSearchStats.raw} Matches)</span>
+                <EyeOff className="w-3.5 h-3.5 text-[#B45309]" />
+                <span>Compare Raw ({liveSearchStats.raw})</span>
               </button>
             )}
           </div>
 
-          {/* Quick Presets Strip Across All 3 Verticals */}
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[11px] font-semibold text-ink-500 mr-1">Try Multi-Vertical Queries:</span>
-            {[
-              "Mulberry Silk",
-              "140W GaN",
-              "Belgian Linen",
-              "Organic Matcha",
-              "Gluten-Free Pasta",
-            ].map((q) => (
-              <button
-                key={q}
-                onClick={() => setSearchQuery(q)}
-                className={`text-[11px] px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
-                  searchQuery === q
-                    ? "bg-berry-50 text-berry-900 border-berry-300 font-bold"
-                    : "bg-white hover:bg-ivory-100 text-ink-700 border-ivory-300"
-                }`}
-              >
-                "{q}"
-              </button>
-            ))}
-          </div>
-
-          {/* Diagnostic Outcome Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            <div className="p-3.5 rounded-xl bg-white border border-ivory-200 text-xs">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-                Buyer Intent Query Parsing
-              </span>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                <span className="px-2 py-0.5 rounded-md bg-ivory-100 border border-ivory-300 text-[11px] font-medium text-ink-800">
-                  Target Color: <strong>Ivory</strong>
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-ivory-100 border border-ivory-300 text-[11px] font-medium text-ink-800">
-                  Target Size: <strong>M (21 in Chest)</strong>
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-ivory-100 border border-ivory-300 text-[11px] font-medium text-ink-800">
-                  Composition: <strong>100% Mulberry Silk</strong>
-                </span>
-              </div>
+          {/* Quick Presets + Matched SKUs Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                "Mulberry Silk",
+                "140W GaN",
+                "Belgian Linen",
+                "Organic Matcha",
+                "Gluten-Free Pasta",
+              ].map((q) => (
+                <button
+                  key={q}
+                  onClick={() => setSearchQuery(q)}
+                  className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
+                    searchQuery === q
+                      ? "bg-[#141413] text-white border-[#141413] font-semibold"
+                      : "bg-[#F8F7F4] hover:bg-[#EFECE4] text-[#4A463F] border-[#E6E2D8]"
+                  }`}
+                >
+                  {q}
+                </button>
+              ))}
             </div>
-
-            <div
-              className={`p-3.5 rounded-xl border text-xs ${
-                isEnriched
-                  ? "bg-sage-50/60 border-sage-300 text-sage-950"
-                  : "bg-gold-50/60 border-gold-300 text-gold-950"
-              }`}
-            >
-              <div className="font-bold flex items-center justify-between">
-                <span>Discoverability Diagnostic:</span>
-                <span className={isEnriched ? "text-sage-800" : "text-clay-800"}>
-                  {isEnriched ? "100% Match Ratio" : "0% Match Ratio (Rejected)"}
-                </span>
+            {liveSearchStats.matchedSkus.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-bold uppercase text-[#6B665E]">Matched:</span>
+                {liveSearchStats.matchedSkus.map((sku) => (
+                  <button
+                    key={sku}
+                    onClick={() => {
+                      setSelectedSku(sku);
+                      setIsDrawerOpen(true);
+                    }}
+                    className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md bg-[#ECFDF5] text-[#15803D] border border-[#BBF7D0] hover:bg-[#DCFCE7] cursor-pointer"
+                  >
+                    {sku}
+                  </button>
+                ))}
               </div>
-              <p className="text-[11px] text-ink-700 mt-1 leading-snug">
-                {isEnriched
-                  ? "Product Brain indexed chest width (21.0 in), 100% Mulberry Silk (19 Momme), and dry-clean guidelines. All 3 silk tops are ranked and discoverable by AI buyer agents."
-                  : "Raw supplier feed is missing chest measurements, silk momme grade, and care instructions. Inbound buyer agents reject these products and abandon the cart."}
-              </p>
-            </div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* CATALOG DIRECTORY: MULTI-VERTICAL LIVE FIRESTORE CATALOG WITH VERTICAL FILTER TABS */}
-      <div className="space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-berry-800 px-2.5 py-0.5 rounded-full bg-berry-50 border border-berry-200">
-                Multi-Vertical Merchandise Intelligence Directory
-              </span>
-              <span className="text-xs font-semibold text-ink-500">
-                {products.length} SKUs Loaded from Firestore · {coverageSummary?.enriched_skus ?? 15}/{coverageSummary?.total_skus ?? 21} Enriched
-              </span>
-            </div>
-            <h3 className="font-serif font-bold text-xl text-ink-900 mt-1">
-              Multi-Category Agent-Ready Catalog (Apparel · Electronics · Quick-Commerce Grocery)
-            </h3>
-          </div>
+      {/* CATALOG DIRECTORY: MULTI-VERTICAL LIVE FIRESTORE CATALOG */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h3 className="font-serif font-bold text-base text-[#141413]">
+            Catalog Directory <span className="font-sans text-xs font-medium text-[#6B665E]">({products.length} SKUs)</span>
+          </h3>
 
           {/* Multi-Vertical Filter Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-xl border border-ivory-300 shadow-xs shrink-0">
+          <div className="flex flex-wrap items-center gap-1 bg-white p-1 rounded-xl border border-[#E6E2D8] shrink-0">
             {[
               { id: "all", label: `All (${coverageSummary?.total_skus ?? 21})` },
               { id: "apparel", label: "Apparel" },
               { id: "electronics", label: "Electronics" },
-              { id: "grocery_qcommerce", label: "Quick-Commerce Grocery" },
+              { id: "grocery_qcommerce", label: "Grocery" },
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setActiveVertical(tab.id as any)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   activeVertical === tab.id
-                    ? "bg-[#1C1917] text-white shadow-xs"
-                    : "text-ink-700 hover:bg-ivory-100"
+                    ? "bg-[#141413] text-white"
+                    : "text-[#6B665E] hover:bg-[#F8F7F4] hover:text-[#141413]"
                 }`}
               >
                 {tab.label}

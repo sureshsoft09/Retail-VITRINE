@@ -667,15 +667,24 @@ class VitrineUCPProtocol:
             carrier_id = fp.get("carrier_id", "FedEx-Express")
             unit_price = float(fp.get("unit_price") or (session["line_items"][0]["item"]["price"] / 100.0))
 
+            # Extract exact billed totals from the signed UCP checkout so BigQuery reconciles 1:1 with AP2 PaymentMandate
+            totals_map = {t["type"]: float(t["amount"]) / 100.0 for t in session.get("totals", [])}
+            shipping_cost = round(totals_map.get("fulfillment", float(fp.get("shipping_cost", 8.50))), 2)
+            tax_amount = round(totals_map.get("tax", round(unit_price * qty * 0.08, 2)), 2)
+            total_amount = round(totals_map.get("total", round(unit_price * qty + shipping_cost + tax_amount, 2)), 2)
+
             ledger_record = bq_client.append_commitment({
                 "txn_id": txn_id,
                 "sku": sku,
                 "vertical_id": fp.get("vertical_id", "apparel"),
                 "quantity": qty,
                 "unit_price": unit_price,
+                "shipping_cost": shipping_cost,
+                "tax_amount": tax_amount,
+                "total_amount": total_amount,
                 "currency": session["currency"],
                 "realized_margin_pct": fp.get("realized_margin_pct", 28.0),
-                "discount_pct": fp.get("discount_pct", 5.0),
+                "discount_pct": fp.get("discount_pct", 0.0),
                 "fit_confidence": fp.get("fit_confidence_score", 0.91),
                 "fulfilment_node_id": node_id,
                 "carrier_id": carrier_id,
@@ -690,7 +699,7 @@ class VitrineUCPProtocol:
             # Reserve inventory live in Firestore
             vitrine_store.reserve_inventory(sku, node_id, qty)
 
-            # Update transaction run status to COMMITTED
+            # Update transaction run status + mark Execution Instance as COMMITTED in Firestore
             vitrine_store.record_transaction_run({
                 "txn_id": txn_id,
                 "buyer_agent_id": ucp_agent_profile,
@@ -704,6 +713,15 @@ class VitrineUCPProtocol:
                 "realized_margin_pct": fp.get("realized_margin_pct", 28.0),
                 "moment_latency_ms": txn_data.get("moment_latency_ms", 0),
             })
+            vitrine_store.mark_execution_instance_committed(
+                checkout_id=sid,
+                txn_id=txn_id,
+                ledger_record=ledger_record,
+                checkout_hash=proof["checkout_hash"],
+                total_amount=total_amount,
+                shipping_cost=shipping_cost,
+                tax_amount=tax_amount,
+            )
 
             order_id = ledger_record["commitment_id"]
             session["status"] = "completed"

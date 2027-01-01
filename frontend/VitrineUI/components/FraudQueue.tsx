@@ -102,177 +102,103 @@ export const FraudQueue: React.FC<FraudQueueProps> = ({
   );
 
   return (
-    <div className="space-y-7">
-      {/* TOP HEADER: TRUST & GOVERNANCE — BUYER AGENT TRUST SENTINEL */}
-      <div className="bg-white border border-ivory-300 rounded-2xl p-6 shadow-enterprise-md space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-ivory-200 pb-5">
+    <div className="space-y-5">
+      {/* COMPACT OPTION 1 HEADER & LIVE SENTINEL METRICS */}
+      <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center flex-wrap gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-clay-50 text-clay-800 border border-clay-200">
-                Trust & Governance · Buyer Agent Trust Sentinel
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-gold-50 text-gold-800 border border-gold-200">
-                Autonomous Threat Defense
+            <div className="flex items-center gap-2">
+              <h2 className="font-serif font-bold text-xl text-[#141413]">
+                Buyer Trust Sentinel
+              </h2>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]">
+                Perimeter Defense Active
               </span>
             </div>
-            <h2 className="font-serif font-bold text-2xl text-ink-900 mt-1.5">
-              Buyer Agent Trust & Protection: Are We Protecting Autonomous Commerce?
-            </h2>
-            <p className="text-xs text-ink-600 mt-1 max-w-3xl">
-              Verifies external AI Buyer Agent identities, spending mandates, and behavioral velocity—intercepting mandate replays, unauthorized freight reroutes, and adversarial inventory scraping before stock is locked, while protecting legitimate VIP concierge retries.
+            <p className="text-xs text-[#6B665E] mt-0.5">
+              Screens external AI buyer identities, AP2 mandate nonces, and velocity anomalies before stock locks.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {onSwitchToGovernance && (
               <button
                 onClick={onSwitchToGovernance}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-ivory-100 hover:bg-ivory-200 text-ink-800 border border-ivory-300 text-xs font-bold transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE4] text-[#141413] border border-[#E6E2D8] text-xs font-semibold transition-all cursor-pointer"
               >
-                <ShieldCheck className="w-4 h-4 text-sage-700" />
-                <span>Autonomy Governance Rules</span>
+                <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
+                <span>Guardrails</span>
               </button>
             )}
             <button
               onClick={handleSimulateSuspiciousOrder}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1C1917] hover:bg-ink-800 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#141413] hover:bg-black text-white text-xs font-semibold transition-all cursor-pointer"
             >
-              <PlusCircle className="w-4 h-4 text-[#F6C867]" />
-              <span>Simulate Hostile Agent Attempt</span>
+              <PlusCircle className="w-3.5 h-3.5 text-[#FDE68A]" />
+              <span>Simulate Hostile Agent</span>
             </button>
           </div>
         </div>
 
-        {/* THE 5 REQUIRED RISK & PROTECTION PILLARS */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              1. Suspicious Orders
-            </div>
-            <div className="text-lg font-serif font-bold text-clay-700 mt-1">
-              {heldCount} Held in Queue
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Stopped before stock lock
-            </div>
+        {/* COMPACT 4-KPI SENTINEL STRIP */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-[#F0ECE3]">
+          <div className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">Quarantined</div>
+            <div className="text-base font-serif font-bold text-[#B91C1C] mt-0.5">{heldCount} Held</div>
           </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              2. Risk Events
-            </div>
-            <div className="text-lg font-serif font-bold text-ink-900 mt-1">
-              {fraudRecords.length} Investigated
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              100% screened at checkout
-            </div>
+          <div className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">Screened Events</div>
+            <div className="text-base font-serif font-bold text-[#141413] mt-0.5">{fraudRecords.length} Logged</div>
           </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              3. Unauthorized Activity
-            </div>
-            <div className="text-lg font-serif font-bold text-sage-700 mt-1">
-              ${totalExposureProtected.toLocaleString()} Saved
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Zero inventory lost to fraud
-            </div>
+          <div className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">Exposure Saved</div>
+            <div className="text-base font-serif font-bold text-[#15803D] mt-0.5">${totalExposureProtected.toLocaleString()}</div>
           </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              4. Protection Decisions
-            </div>
-            <div className="text-lg font-serif font-bold text-ink-900 mt-1">
-              0% False Declines
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              VIP fairness checks active
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full col-span-2 sm:col-span-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              5. Investigation Results
-            </div>
-            <div className="text-lg font-serif font-bold text-sage-700 mt-1">
-              2-Step Verified
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Risk proof + fairness review
-            </div>
+          <div className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">VIP False Declines</div>
+            <div className="text-base font-serif font-bold text-[#141413] mt-0.5">0% · Fairness On</div>
           </div>
         </div>
 
         {decisionBanner && (
-          <div className="p-3.5 rounded-xl bg-sage-50 border border-sage-200 text-sage-900 text-xs font-semibold flex items-center justify-between">
+          <div className="px-3.5 py-2.5 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#14532D] text-xs font-medium flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-sage-600 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
               <span>{decisionBanner}</span>
             </div>
-            <button
-              onClick={() => setDecisionBanner(null)}
-              className="text-xs underline text-sage-700"
-            >
+            <button onClick={() => setDecisionBanner(null)} className="text-xs underline text-[#15803D] cursor-pointer">
               Dismiss
             </button>
           </div>
         )}
       </div>
 
-      {/* SECTION 2: SUSPICIOUS ORDERS DIRECTORY (FULL-WIDTH + SLIDE-OVER FORENSIC DRAWER) */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-clay-800 px-2.5 py-0.5 rounded-full bg-clay-50 border border-clay-200">
-                Threat Forensics · Sentinel Queue
-              </span>
-              <span className="text-xs font-semibold text-ink-500">
-                {fraudRecords.length} Incidents Logged
-              </span>
-            </div>
-            <h3 className="font-serif font-bold text-xl text-ink-900 mt-1">
-              Suspicious Orders & Risk Events Directory
-            </h3>
-            <p className="text-xs text-ink-600 mt-0.5">
-              Full-width security queue. Click any incident to open the forensic investigation drawer, inspect evidence proofs, and apply defense actions.
-            </p>
+      {/* SECTION 2: INCIDENT QUEUE & FILTERS */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-serif font-bold text-base text-[#141413]">
+            Incident Queue ({fraudRecords.length})
+          </h3>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {[
+              { id: "ALL", label: `All (${fraudRecords.length})` },
+              { id: "QUARANTINED", label: `Quarantined (${heldCount})` },
+              { id: "THROTTLED", label: "Throttled" },
+              { id: "OVERRIDDEN", label: "Released" },
+            ].map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setFilterStatus(f.id)}
+                className={`text-[11px] px-3 py-1 rounded-full border transition-colors cursor-pointer ${
+                  filterStatus === f.id
+                    ? "bg-[#141413] text-white border-[#141413] font-semibold"
+                    : "bg-white hover:bg-[#F8F7F4] text-[#4A463F] border-[#E6E2D8]"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={handleSimulateSuspiciousOrder}
-              className="px-4 py-2 rounded-xl bg-clay-700 hover:bg-clay-800 text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span>Simulate Unauthorized Order</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Quick Status Filter Chips */}
-        <div className="flex flex-wrap items-center gap-1.5 text-xs pb-1">
-          {[
-            { id: "ALL", label: `All Incidents (${fraudRecords.length})` },
-            { id: "QUARANTINED", label: `Held in Quarantine (${heldCount})` },
-            { id: "THROTTLED", label: "Throttled Rate-Limits" },
-            { id: "OVERRIDDEN", label: "Verified & Released" },
-          ].map((f) => (
-            <button
-              key={f.id}
-              onClick={() => setFilterStatus(f.id)}
-              className={`text-[11px] px-3 py-1.5 rounded-xl border transition-colors cursor-pointer ${
-                filterStatus === f.id
-                  ? "bg-clay-100 text-clay-900 border-clay-300 font-bold"
-                  : "bg-white hover:bg-ivory-100 text-ink-700 border-ivory-300"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
         </div>
 
         {/* Full-Width 3-Column Risk Incident Grid */}

@@ -138,7 +138,7 @@ class StartTransactionRequest(BaseModel):
     requested_discount_pct: Optional[float] = None
     constraints: Dict[str, Any]
     ap2_mandate: Optional[Dict[str, Any]] = None
-    execution_mode: str = "fast_deterministic"  # fast_deterministic | live_adk_agent
+    execution_mode: str = "live_multi_agent"  # live_multi_agent (default) | fast_deterministic
 
 
 class ValidateAgentOutputRequest(BaseModel):
@@ -288,7 +288,7 @@ async def screen_buyer_trust(req: TrustScreenRequest):
 
     # Immediate rejection if adversarial scenario or replayed token
     if req.scenario == "hostile" or (req.nonce and "REPLAYED" in req.nonce):
-        return {
+        quarantine_payload = {
             "verdict": "REJECT_UNTRUSTED",
             "trust_score": 0.12,
             "reputation_tier": "UNVERIFIED_ADVERSARIAL",
@@ -306,6 +306,40 @@ async def screen_buyer_trust(req: TrustScreenRequest):
                 "No prior chargeback history on payment token root",
             ],
         }
+        try:
+            inst_id = f"console-quar-{uuid.uuid4().hex[:8]}"
+            vitrine_store.upsert_execution_instance(
+                inst_id,
+                {
+                    "session_id": inst_id,
+                    "txn_id": inst_id,
+                    "channel": "CONSOLE",
+                    "buyer_agent_id": req.buyer_agent_id,
+                    "persona": "hostile_bot",
+                    "execution_mode": "trust_perimeter",
+                    "vertical_id": "apparel",
+                    "sku": "SKU-4829-SILK-BLOUSE",
+                    "product_title": "100% Mulberry Silk Draped Blouse — Ivory",
+                    "status": "QUARANTINED",
+                    "trust_verdict": quarantine_payload,
+                },
+                turn_entry={
+                    "user_prompt": "Hostile checkout attempt using replayed mandate #AUTH-REPLAYED-991 to unverified freight locker 97204.",
+                    "input_mode": "console_simulator",
+                    "status": "QUARANTINED",
+                    "stages": [
+                        {
+                            "stage_id": "TRUST_SCREENING",
+                            "label": "Blocked at Buyer Trust Perimeter",
+                            "status": "blocked",
+                            "detail": quarantine_payload["explanation"],
+                        }
+                    ],
+                },
+            )
+        except Exception:
+            pass
+        return quarantine_payload
 
     res = await screen_buyer_remote(
         buyer_agent_id=req.buyer_agent_id,
@@ -375,7 +409,75 @@ async def start_transaction(req: StartTransactionRequest):
     vertical_id = req.constraints.get("vertical_id")
     fit_conf = req.constraints.get("fit_confidence_score")
 
-    # Live Multi-Agent Path (Vertex AI Agent Engine -> Cloud Run ADK fallback) -> Authoritative Post-Agent 11+ Gate Enforcement
+    # Honor explicit discount / pincode typed by the user in custom natural_language_prompt
+    req_discount = req.requested_discount_pct
+    if req.natural_language_prompt:
+        import re as _re
+        m_disc = _re.search(r"(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:off|discount)?", req.natural_language_prompt, _re.IGNORECASE)
+        if m_disc:
+            val_d = float(m_disc.group(1))
+            if 0.0 <= val_d <= 90.0:
+                req_discount = val_d
+        m_pin = _re.search(r"\b(\d{5})\b", req.natural_language_prompt)
+        if m_pin:
+            pincode = m_pin.group(1)
+
+    def _persist_console_instance(res_obj: Dict[str, Any]) -> None:
+        try:
+            fp = res_obj.get("final_promise") or {}
+            gate_ok = bool(res_obj.get("gate_passed"))
+            subtotal = round(float(fp.get("unit_price") or 0.0), 2)
+            ship = round(float(fp.get("shipping_cost") or 8.50), 2)
+            tax = round(subtotal * 0.08, 2)
+            total_billed = round(subtotal + ship + tax, 2)
+            vitrine_store.upsert_execution_instance(
+                req.txn_id,
+                {
+                    "session_id": res_obj.get("agent_session_id") or req.txn_id,
+                    "txn_id": req.txn_id,
+                    "channel": "CONSOLE",
+                    "buyer_agent_id": req.buyer_agent_id,
+                    "persona": req.persona,
+                    "execution_mode": res_obj.get("execution_mode", "live_multi_agent"),
+                    "orchestration_runtime": res_obj.get("orchestration_runtime", "vertex_ai_agent_engine"),
+                    "vertical_id": fp.get("vertical_id", vertical_id or "apparel"),
+                    "sku": fp.get("sku") or sku or "SKU-4829-SILK-BLOUSE",
+                    "product_title": fp.get("product_title") or fp.get("sku") or "Catalog Item",
+                    "status": "AWAITING_AP2_SIGN" if gate_ok else "BLOCKED_GATE",
+                    "unit_price": subtotal,
+                    "discount_pct": float(fp.get("discount_pct") or 0.0),
+                    "shipping_cost": ship,
+                    "tax_amount": tax,
+                    "total_amount": total_billed,
+                    "realized_margin_pct": float(fp.get("realized_margin_pct") or 0.0),
+                    "fulfilment_node_id": fp.get("fulfilment_node_id", "DC-NORTH"),
+                    "carrier_id": fp.get("carrier_id", "FedEx-Express"),
+                    "promised_delivery_date": fp.get("promised_delivery_date"),
+                    "trust_verdict": trust_res,
+                    "agents": res_obj.get("agents"),
+                    "gate_result": res_obj.get("gate_result"),
+                    "step_events": res_obj.get("step_events"),
+                },
+                turn_entry={
+                    "user_prompt": req.natural_language_prompt or f"Evaluate {sku or 'SKU-4829-SILK-BLOUSE'} to {pincode}",
+                    "input_mode": "console_simulator",
+                    "status": "AWAITING_AP2_SIGN" if gate_ok else "BLOCKED_GATE",
+                    "total_amount": total_billed,
+                    "stages": [
+                        {
+                            "stage_id": s.get("phase", f"STEP_{i}"),
+                            "label": s.get("agent", "VITRINE"),
+                            "status": "done" if s.get("status") != "BLOCKED" else "blocked",
+                            "detail": s.get("message", ""),
+                        }
+                        for i, s in enumerate(res_obj.get("step_events") or [])
+                    ],
+                },
+            )
+        except Exception:
+            pass
+
+    # Default Live Multi-Agent Path (Vertex AI Agent Engine -> 4 ADK Sub-Agents -> 3 MCPs -> Authoritative Post-Agent 11+ Gate Enforcement)
     if req.execution_mode in ("live_adk_agent", "live_multi_agent"):
         result = await run_live_multi_agent_with_gate(
             txn_id=req.txn_id,
@@ -383,18 +485,40 @@ async def start_transaction(req: StartTransactionRequest):
             pincode=pincode,
             buyer_agent_id=req.buyer_agent_id or "vitrine-bff",
             natural_language_prompt=req.natural_language_prompt,
-            requested_discount_pct=req.requested_discount_pct,
+            requested_discount_pct=req_discount,
             fit_confidence_score=fit_conf,
             authorization_channel=req.constraints.get("authorization_channel", "device_biometric"),
             ap2_mandate=req.ap2_mandate,
             buyer_reputation=float(trust_res.get("trust_score", 0.95)),
         )
-        result["execution_mode"] = req.execution_mode
-        for step in result["step_events"]:
+        result["execution_mode"] = "live_multi_agent"
+        fp_live = result.get("final_promise") or {}
+        if result.get("active_offer"):
+            result["active_offer"]["original_price"] = fp_live.get("list_price")
+            result["active_offer"]["discount_pct"] = fp_live.get("discount_pct")
+            result["active_offer"]["product_title"] = fp_live.get("product_title")
+        result["evaluation_summary"] = {
+            "candidate_sku": result.get("original_sku") or fp_live.get("sku"),
+            "candidate_node": fp_live.get("fulfilment_node_id"),
+            "candidate_carrier": fp_live.get("carrier_id"),
+            "candidate_transit_hours": fp_live.get("transit_hours"),
+            "candidate_atp_units": fp_live.get("atp_units"),
+            "critic_verdict": "APPROVED" if result.get("gate_passed") else "BLOCKED",
+            "substitute_sku": fp_live.get("sku") if result.get("substitution_applied") else None,
+            "substitute_title": fp_live.get("product_title") if result.get("substitution_applied") else None,
+            "discount_applied_pct": fp_live.get("discount_pct"),
+            "original_price": fp_live.get("list_price"),
+            "unit_price": fp_live.get("unit_price"),
+            "total_price": fp_live.get("order_total"),
+            "realized_margin_pct": fp_live.get("realized_margin_pct"),
+            "fit_confidence_score": fp_live.get("fit_confidence_score"),
+        }
+        for step in result.get("step_events", []):
             firestore_service.publish_step_event(req.txn_id, step)
+        _persist_console_instance(result)
         return result
 
-    # Default Fast Deterministic Structured JSON Pipeline (sub-second UI + 12/13-Gate)
+    # Instant Deterministic Structured JSON Pipeline (sub-second fallback mode)
     structured = transaction_engine.execute_transaction(
         txn_id=req.txn_id,
         buyer_agent_id=req.buyer_agent_id,
@@ -402,7 +526,7 @@ async def start_transaction(req: StartTransactionRequest):
         query=req.natural_language_prompt,
         vertical_id=vertical_id,
         dest_pincode=pincode,
-        requested_discount_pct=req.requested_discount_pct,
+        requested_discount_pct=req_discount,
         persona=req.persona,
         input_mode=req.constraints.get("input_mode", "text"),
         ap2_mandate=req.ap2_mandate,
@@ -464,9 +588,10 @@ async def start_transaction(req: StartTransactionRequest):
         "computation_id": structured.final_promise.computation_id,
     }
 
-    # Persist live steps for the Transaction Theatre
+    # Persist live steps for the Transaction Theatre + record cross-channel Execution Instance
     for step in result.get("step_events", []):
         firestore_service.publish_step_event(req.txn_id, step)
+    _persist_console_instance(result)
 
     return result
 
@@ -555,7 +680,19 @@ def verify_ledger():
 @app.post("/api/ledger/commit")
 def commit_to_ledger(req: CommitOrderRequest):
     """Appends an accepted transaction to the SHA-256 BigQuery Immutable Ledger."""
-    record = bq_client.append_commitment(req.model_dump())
+    payload = req.model_dump()
+    record = bq_client.append_commitment(payload)
+    try:
+        vitrine_store.mark_execution_instance_committed(
+            txn_id=record.get("txn_id"),
+            ledger_record=record,
+            checkout_hash=record.get("checkout_hash"),
+            total_amount=record.get("total_amount"),
+            shipping_cost=record.get("shipping_cost"),
+            tax_amount=record.get("tax_amount"),
+        )
+    except Exception:
+        pass
     return {
         "status": "COMMITTED",
         "record": record,

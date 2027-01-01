@@ -85,6 +85,7 @@ class VitrineDataStore:
 
         telem = _load_seed("sample_telemetry.json") or {}
         self._transaction_runs: List[Dict[str, Any]] = list(telem.get("transaction_runs", []))
+        self._execution_instances: Dict[str, Dict[str, Any]] = {}
         self._unmet_demand: List[Dict[str, Any]] = list(telem.get("unmet_demand_signals", []))
         self._fraud_incidents: List[Dict[str, Any]] = list(telem.get("fraud_incidents", []))
         self._wardrobes: Dict[str, Dict[str, Any]] = copy.deepcopy(telem.get("shopper_wardrobe", {}))
@@ -523,6 +524,159 @@ class VitrineDataStore:
                     logger.debug("Firestore transaction_runs read fallback: %s", e)
             self._mark_fresh("txn_runs")
         return self._transaction_runs[:limit]
+
+    # ------------------------------------------------------------------
+    # 6B. Cross-Channel Execution Instances (Shopper, Embedded & Console)
+    # ------------------------------------------------------------------
+    def _sanitize_for_firestore(self, obj: Any) -> Any:
+        """Recursively ensures payload is JSON/Firestore safe (no custom objects or NaN)."""
+        try:
+            return json.loads(json.dumps(obj, default=str))
+        except Exception:
+            return {}
+
+    def upsert_execution_instance(
+        self,
+        instance_id: str,
+        update: Dict[str, Any],
+        turn_entry: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Creates or updates a cross-channel execution instance in Firestore (`execution_instances`)."""
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        safe_id = str(instance_id or f"inst-{uuid4().hex[:10]}").replace("/", "_")
+
+        existing = self._execution_instances.get(safe_id)
+        if existing is None:
+            fs = self._get_fs()
+            if fs:
+                try:
+                    snap = fs.collection("execution_instances").document(safe_id).get()
+                    if snap.exists:
+                        existing = snap.to_dict() or {}
+                except Exception as e:
+                    logger.debug("Firestore execution_instances get skip: %s", e)
+
+        base: Dict[str, Any] = copy.deepcopy(existing) if existing else {
+            "instance_id": safe_id,
+            "session_id": update.get("session_id") or safe_id,
+            "txn_id": update.get("txn_id") or safe_id,
+            "channel": update.get("channel", "SHOPPER"),
+            "status": update.get("status", "AWAITING_AP2_SIGN"),
+            "turns": [],
+            "created_at": now_iso,
+        }
+
+        for k, v in update.items():
+            if v is not None and k != "turns":
+                base[k] = v
+
+        turns: List[Dict[str, Any]] = list(base.get("turns") or [])
+        if turn_entry is not None:
+            t_copy = dict(turn_entry)
+            t_copy.setdefault("turn_index", len(turns) + 1)
+            t_copy.setdefault("timestamp", now_iso)
+            turns.append(t_copy)
+        base["turns"] = turns
+        base["turn_count"] = len(turns)
+        base["updated_at"] = now_iso
+
+        clean_doc = self._sanitize_for_firestore(base)
+        self._execution_instances[safe_id] = clean_doc
+        self._invalidate("exec_inst")
+
+        fs = self._get_fs()
+        if fs:
+            try:
+                fs.collection("execution_instances").document(safe_id).set(clean_doc)
+            except Exception as e:
+                logger.warning("Firestore execution_instances write skip: %s", e)
+        return copy.deepcopy(clean_doc)
+
+    def mark_execution_instance_committed(
+        self,
+        checkout_id: Optional[str] = None,
+        txn_id: Optional[str] = None,
+        ledger_record: Optional[Dict[str, Any]] = None,
+        checkout_hash: Optional[str] = None,
+        total_amount: Optional[float] = None,
+        shipping_cost: Optional[float] = None,
+        tax_amount: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Marks an existing cross-channel execution instance as COMMITTED once AP2 settlement completes."""
+        instances = self.list_execution_instances(limit=100)
+        target: Optional[Dict[str, Any]] = None
+        for inst in instances:
+            if checkout_id and inst.get("checkout_id") == checkout_id:
+                target = inst
+                break
+            if txn_id and (inst.get("txn_id") == txn_id or inst.get("instance_id") == txn_id):
+                target = inst
+                break
+
+        lr = ledger_record or {}
+        inst_id = target["instance_id"] if target else (txn_id or checkout_id or f"inst-{uuid4().hex[:8]}")
+        patch: Dict[str, Any] = {
+            "status": "COMMITTED",
+            "checkout_id": checkout_id or (target or {}).get("checkout_id"),
+            "txn_id": txn_id or lr.get("txn_id") or (target or {}).get("txn_id"),
+            "commitment_id": lr.get("commitment_id"),
+            "order_id": lr.get("commitment_id"),
+            "ledger_hash": lr.get("current_hash"),
+            "checkout_hash": checkout_hash or lr.get("checkout_hash"),
+            "ledger_record": lr,
+            "total_amount": total_amount if total_amount is not None else lr.get("total_amount"),
+            "shipping_cost": shipping_cost if shipping_cost is not None else lr.get("shipping_cost"),
+            "tax_amount": tax_amount if tax_amount is not None else lr.get("tax_amount"),
+            "unit_price": lr.get("unit_price") or (target or {}).get("unit_price"),
+            "sku": lr.get("sku") or (target or {}).get("sku"),
+            "fulfilment_node_id": lr.get("fulfilment_node_id") or (target or {}).get("fulfilment_node_id"),
+            "carrier_id": lr.get("carrier_id") or (target or {}).get("carrier_id"),
+        }
+        return self.upsert_execution_instance(inst_id, patch)
+
+    def list_execution_instances(
+        self,
+        channel: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 50,
+    ) -> List[Dict[str, Any]]:
+        """Lists cross-channel execution instances newest-first from Firestore."""
+        if not self._is_fresh("exec_inst"):
+            fs = self._get_fs()
+            if fs:
+                try:
+                    docs = [d.to_dict() for d in fs.collection("execution_instances").stream()]
+                    if docs:
+                        self._execution_instances = {
+                            str(d.get("instance_id")): d for d in docs if d and d.get("instance_id")
+                        }
+                except Exception as e:
+                    logger.debug("Firestore execution_instances list fallback: %s", e)
+            self._mark_fresh("exec_inst")
+
+        items = list(self._execution_instances.values())
+        if channel and channel.upper() != "ALL":
+            items = [i for i in items if str(i.get("channel", "")).upper() == channel.upper()]
+        if status and status.upper() != "ALL":
+            items = [i for i in items if str(i.get("status", "")).upper() == status.upper()]
+        items.sort(key=lambda r: str(r.get("updated_at") or r.get("created_at") or ""), reverse=True)
+        return copy.deepcopy(items[:limit])
+
+    def get_execution_instance(self, instance_id: str) -> Optional[Dict[str, Any]]:
+        safe_id = str(instance_id).replace("/", "_")
+        if safe_id in self._execution_instances:
+            return copy.deepcopy(self._execution_instances[safe_id])
+        fs = self._get_fs()
+        if fs:
+            try:
+                snap = fs.collection("execution_instances").document(safe_id).get()
+                if snap.exists:
+                    data = snap.to_dict() or {}
+                    self._execution_instances[safe_id] = data
+                    return copy.deepcopy(data)
+            except Exception:
+                pass
+        return None
 
     def record_unmet_demand(self, signal: Dict[str, Any]) -> Dict[str, Any]:
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

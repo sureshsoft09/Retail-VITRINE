@@ -104,7 +104,7 @@ export const VirtualTryOnStudio: React.FC<VirtualTryOnStudioProps> = ({ onNaviga
         {
           id: "welcome-1",
           sender: "agent",
-          text: "Welcome to Vitrine's Generative AI Virtual Try-On Studio. Powered by Gemini 2.5 Flash and Google Vertex AI `virtual-try-on-001`.\n\nBrowse the haute couture catalog or ask me in natural language to find a garment, then upload your portrait to visualize the drape and fit.",
+          text: "Welcome to Vitrine's Virtual Try-On Studio (Gemini 3.5 Flash Lite + Vertex AI `virtual-try-on-001`). Pick a garment or describe what you want, then upload a portrait to preview drape and fit.",
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         },
       ]);
@@ -341,45 +341,40 @@ export const VirtualTryOnStudio: React.FC<VirtualTryOnStudioProps> = ({ onNaviga
 
   return (
     <div className="space-y-6">
-      {/* Studio Header & Capability Banner */}
-      <div className="bg-white rounded-2xl border border-ivory-300 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* Studio Header */}
+      <div className="bg-white rounded-2xl border border-[#E6E2D8] p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <span className="p-2 rounded-xl bg-[#7A2E3B]/10 text-[#7A2E3B]">
-              <Shirt className="w-5 h-5" />
+            <span className="p-2 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8] text-[#141413]">
+              <Shirt className="w-4 h-4" />
             </span>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-serif text-xl font-bold text-ink-900">
-                  Retail AI Virtual Try-On Studio
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="font-serif text-xl font-bold text-[#141413]">
+                  Virtual Try-On Studio
                 </h1>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#2D6A4F]/10 text-[#2D6A4F] border border-[#2D6A4F]/20">
-                  Live Vertex AI · virtual-try-on-001
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#15803D] border border-[#BBF7D0]">
+                  Vertex AI · virtual-try-on-001 · Gate #12 Fit Assurance
                 </span>
               </div>
-              <p className="text-xs sm:text-sm text-ink-600 mt-1 max-w-3xl leading-relaxed">
+              <p className="text-xs text-[#6B665E] mt-1 max-w-3xl leading-relaxed">
                 Allow customers, personal stylists, and merchandising teams to preview exact garment drape, fabric sheen, and size proportions across diverse body profiles—increasing conversion and reducing size-related returns.
               </p>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start md:self-auto">
+        <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
           {sessionId && (
-            <div className="text-right hidden sm:block">
-              <span className="text-[10px] uppercase tracking-wider text-ink-400 font-bold block">
-                ACTIVE SESSION
-              </span>
-              <span className="font-mono text-xs font-semibold text-ink-700 bg-ivory-100 px-2 py-0.5 rounded border border-ivory-300">
-                {sessionId.slice(0, 14)}...
-              </span>
-            </div>
+            <span className="font-mono text-[11px] font-medium text-[#6B665E] bg-[#F8F7F4] px-2.5 py-1.5 rounded-lg border border-[#E6E2D8] hidden sm:inline">
+              {sessionId.slice(0, 12)}
+            </span>
           )}
 
           <button
             onClick={handleResetSession}
-            title="Reset Session and clear temporary image cache"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-ivory-100 hover:bg-ivory-200 text-ink-700 border border-ivory-300 text-xs font-bold transition-all shadow-sm"
+            title="Reset Session"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE4] text-[#141413] border border-[#E6E2D8] text-xs font-semibold transition-all cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>New Session</span>

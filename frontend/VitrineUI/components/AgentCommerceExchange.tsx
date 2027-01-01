@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Bot,
   Sparkles,
@@ -34,6 +34,7 @@ import {
 import { api } from "../api";
 import { TransactionResponse, GateResult, AgentStep } from "../types";
 import { useVitrineStore } from "../store";
+import { CommerceInstancesPanel } from "./CommerceInstancesPanel";
 
 type PersonaId = "honest" | "bargain" | "hostile";
 
@@ -110,8 +111,10 @@ interface AgentCommerceExchangeProps {
 
 export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ onNavigate }) => {
   const [selectedPersona, setSelectedPersona] = useState<PersonaId>("honest");
+  const [executionMode, setExecutionMode] = useState<"live_multi_agent" | "fast_deterministic">("live_multi_agent");
   const [customPrompt, setCustomPrompt] = useState(PERSONAS.honest.defaultPrompt);
   const [isExecuting, setIsExecuting] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [hasStarted, setHasStarted] = useState(false);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [expandedStages, setExpandedStages] = useState<Record<number, boolean>>({});
@@ -123,6 +126,7 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
   const [committedRecord, setCommittedRecord] = useState<any | null>(null);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [copiedHash, setCopiedHash] = useState(false);
+  const [instanceRefreshKey, setInstanceRefreshKey] = useState(0);
 
   const {
     killSwitchActive,
@@ -152,7 +156,21 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
     }));
   };
 
-  const handleExecute = async () => {
+  useEffect(() => {
+    if (!isExecuting) return;
+    const t0 = Date.now();
+    setElapsedSec(0);
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.max(1, Math.round((Date.now() - t0) / 1000)));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [isExecuting]);
+
+  const handleExecute = async (overridePersona?: PersonaId) => {
+    const activePId = overridePersona || selectedPersona;
+    const persona = PERSONAS[activePId];
+    const promptToRun = overridePersona ? persona.defaultPrompt : customPrompt;
+
     setIsExecuting(true);
     setHasStarted(true);
     setIsCommitted(false);
@@ -161,8 +179,6 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
     setShowReceiptModal(false);
     setAgentSteps([]);
     setTrustVerification(null);
-
-    const persona = PERSONAS[selectedPersona];
 
     try {
       // -------------------------------------------------------------
@@ -183,10 +199,10 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
       setTrustVerification(trustRes);
 
       // Brief animation so user sees Stage 0 successfully verify in real time
-      await new Promise((r) => setTimeout(r, 650));
+      await new Promise((r) => setTimeout(r, 450));
 
       // If hostile scenario or rejected, quarantine immediately and halt!
-      if (selectedPersona === "hostile" || trustRes.verdict === "REJECT_UNTRUSTED") {
+      if (activePId === "hostile" || trustRes.verdict === "REJECT_UNTRUSTED") {
         setCurrentStepIndex(0);
         setExpandedStages({ 0: true }); // keep quarantined card open
         addHostileFraudRecord({
@@ -206,6 +222,7 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
             "No prior chargeback history on payment token root",
           ],
         });
+        setInstanceRefreshKey((k) => k + 1);
         setIsExecuting(false);
         return;
       }
@@ -215,49 +232,40 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
       // -------------------------------------------------------------
       setCurrentStepIndex(1);
       setExpandedStages({ 1: true });
-      await new Promise((r) => setTimeout(r, 700));
+      await new Promise((r) => setTimeout(r, 400));
 
       // -------------------------------------------------------------
-      // STAGE 2: Autonomous Multi-Agent Evaluation Engine (Promise, Critic, Substitution, Negotiation)
+      // STAGE 2: Live VITRINE Multi-Agent Evaluation (Promise, Critic, Substitution, Negotiation)
       // -------------------------------------------------------------
       setCurrentStepIndex(2);
       setExpandedStages({ 2: true });
 
-      // Trigger the backend multi-agent transaction evaluation
-      const txnPromise = api.startTransaction({
+      const response = await api.startTransaction({
         buyer_agent_id: persona.name,
         sku: persona.sku,
         quantity: persona.qty,
         requested_discount_pct: persona.discountPct,
         delivery_pincode: persona.pincode,
         scenario: persona.id,
-        custom_prompt: customPrompt,
+        custom_prompt: promptToRun,
+        execution_mode: executionMode,
       });
-
-      // Await real response from the multi-agent system on Vertex AI Reasoning Engine
-      // Accordion 3 stays active and shows the 4 agents running concurrently!
-      const response = await txnPromise;
       setTxnResult(response);
       setAgentSteps(response.step_events || []);
 
       // Brief delay to showcase the resolved multi-agent consensus
-      await new Promise((r) => setTimeout(r, 1200));
+      await new Promise((r) => setTimeout(r, 500));
 
       // -------------------------------------------------------------
-      // STAGE 3: 11-Gate Deterministic Conjunction & Signed UCP Offer
-      // Only triggered AFTER the multi-agent system has produced the binding offer!
+      // STAGE 3: 11+ Deterministic Policy Gate & Signed UCP Offer
       // -------------------------------------------------------------
       setCurrentStepIndex(3);
       setExpandedStages({ 3: true });
-      await new Promise((r) => setTimeout(r, 1400));
+      await new Promise((r) => setTimeout(r, 600));
 
-      // -------------------------------------------------------------
-      // All 4 steps completed!
-      // USER REQUIREMENT: After all steps complete, keep all accordions collapsed.
-      // User can click any stage header to inspect details.
-      // -------------------------------------------------------------
       setCurrentStepIndex(4);
-      setExpandedStages({});
+      setExpandedStages(response.gate_passed === false ? { 2: true, 3: true } : {});
+      setInstanceRefreshKey((k) => k + 1);
     } catch (err) {
       console.error("Transaction execution failed:", err);
     } finally {
@@ -276,12 +284,19 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
     const generatedNonce = `nonce-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 7)}`;
 
     try {
+      const unitPriceVal = Number(offer.unit_price) || effectivePrice;
+      const shipVal = Number(offer.shipping_cost) || 8.5;
+      const taxVal = Number((unitPriceVal * 0.08).toFixed(2));
+      const totalBilledVal = Number((unitPriceVal + shipVal + taxVal).toFixed(2));
       const commitPayload = {
         txn_id: txnResult.txn_id,
         offer_id: offer.offer_id,
         sku: offer.sku || "SKU-4830-SILK-SHIRT",
         quantity: 1,
-        unit_price: effectivePrice,
+        unit_price: unitPriceVal,
+        shipping_cost: shipVal,
+        tax_amount: taxVal,
+        total_amount: totalBilledVal,
         currency: offer.currency || "USD",
         fulfilment_node_id: fulfilment?.fulfilment_node_id || fulfilment?.node_id || "DC-NORTH",
         carrier_id: fulfilment?.carrier || fulfilment?.carrier_id || "FedEx Priority Overnight",
@@ -346,8 +361,9 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
       setCommittedRecord(enrichedRecord);
       setShowReceiptModal(true);
 
-      // Append to global Zustand store so Audit Ledger updates live!
+      // Append to global Zustand store so Audit Ledger updates live + refresh cross-channel log!
       appendLedgerCommitment(enrichedRecord);
+      setInstanceRefreshKey((k) => k + 1);
     } catch (err) {
       console.error("Order commit failed:", err);
     } finally {
@@ -363,49 +379,43 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
 
   const activePersona = PERSONAS[selectedPersona];
   const activeOffer = txnResult?.active_offer;
+  const livePromise: any = (txnResult as any)?.final_promise || {};
+  const liveAgents: any = (txnResult as any)?.agents || null;
+  const liveGate: any = txnResult?.gate_result || null;
+  const gatePassed = txnResult ? Boolean(txnResult.gate_passed ?? liveGate?.passed ?? true) : true;
   const objections = txnResult?.objections || [];
   const evalSummary = txnResult?.evaluation_summary;
 
   const isBargainMode = selectedPersona === "bargain";
-  const isBargainOfferValid = isBargainMode && activeOffer && activeOffer.discount_pct === 15;
 
-  const catalogPrice = isBargainMode
-    ? (isBargainOfferValid && activeOffer ? activeOffer.original_price : 128.00)
-    : (activeOffer?.original_price ?? 135.00);
-
-  const discountPct = isBargainMode
-    ? (isBargainOfferValid && activeOffer ? activeOffer.discount_pct : 15)
-    : (activeOffer?.discount_pct ?? 5);
-
-  const discountAmount = (catalogPrice * discountPct) / 100;
-
-  const shippingCost = isBargainMode
-    ? 8.50
-    : (activeOffer?.shipping_cost ?? 8.50);
-
-  const settledTotalPrice = isBargainMode
-    ? (isBargainOfferValid && activeOffer ? activeOffer.total_price : 117.30)
-    : (activeOffer?.total_price ?? 136.75);
-
-  const finalUnitPrice = isBargainMode
-    ? (isBargainOfferValid && activeOffer ? activeOffer.unit_price : 108.80)
-    : (activeOffer?.unit_price ?? 128.25);
-
-  const marginPct = isBargainMode
-    ? (isBargainOfferValid && activeOffer ? activeOffer.projected_margin_pct : 29.69)
-    : (activeOffer?.projected_margin_pct ?? 36.45);
-
-  const productTitle = isBargainMode
-    ? "Ivory Mulberry Silk Blouse"
-    : ((activeOffer as any)?.product_title || (evalSummary?.substitute_sku ? "Tailored Button-Down Blouse" : "Ivory Mulberry Silk Blouse"));
-
-  const productSku = isBargainMode
-    ? "SKU-4829-SILK-BLOUSE"
-    : (activeOffer?.sku || (evalSummary?.substitute_sku || "SKU-4830-SILK-SHIRT"));
-
-  const badgeLabel = isBargainMode
-    ? "Candidate Qualified"
-    : (evalSummary?.substitute_sku ? "Substituted for SLA" : "Candidate Qualified");
+  const catalogPrice = Number(
+    livePromise.list_price ?? activeOffer?.original_price ?? (isBargainMode ? 128.0 : 135.0)
+  );
+  const discountPct = Number(
+    livePromise.discount_pct ?? activeOffer?.discount_pct ?? (isBargainMode ? 15 : 0)
+  );
+  const discountAmount = Number(((catalogPrice * discountPct) / 100).toFixed(2));
+  const shippingCost = Number(livePromise.shipping_cost ?? activeOffer?.shipping_cost ?? 8.5);
+  const finalUnitPrice = Number(
+    livePromise.unit_price ?? activeOffer?.unit_price ?? Number((catalogPrice - discountAmount).toFixed(2))
+  );
+  const settledTotalPrice = Number(
+    livePromise.order_total ?? activeOffer?.total_price ?? Number((finalUnitPrice + shippingCost).toFixed(2))
+  );
+  const marginPct = Number(
+    livePromise.realized_margin_pct ?? activeOffer?.projected_margin_pct ?? 35.0
+  );
+  const productTitle =
+    livePromise.product_title ||
+    (activeOffer as any)?.product_title ||
+    (evalSummary?.substitute_sku ? "Tailored Button-Down Blouse" : "Ivory Mulberry Silk Blouse");
+  const productSku =
+    livePromise.sku || activeOffer?.sku || evalSummary?.substitute_sku || activePersona.sku;
+  const badgeLabel = !gatePassed
+    ? "Blocked by Policy Gate"
+    : (txnResult as any)?.substitution_applied || evalSummary?.substitute_sku
+    ? "Substituted for SLA"
+    : "Candidate Qualified";
 
   // The 11 conditions for the final gate check
   const gateConditionsList = [
@@ -618,6 +628,10 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
                 </span>
               </div>
             </div>
+            <div className="p-2.5 rounded-lg bg-[#FAF7F2] border border-[#E8E2D6] text-[11px] text-[#44403C]">
+              {liveAgents?.promise_engine?.summary ||
+                `Evaluated ${evalSummary?.candidate_sku || productSku} at ${evalSummary?.candidate_node || "DC-NORTH"} via ${evalSummary?.candidate_carrier || "FedEx-Express"}.`}
+            </div>
           </div>
 
           {/* Sub-Section 2: Commitment Critic SLA Gate */}
@@ -629,40 +643,25 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
               </span>
               <span
                 className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold border ${
-                  selectedPersona === "honest" && (objections.length > 0 || !evalSummary?.substitute_sku)
+                  !gatePassed || objections.length > 0
                     ? "bg-[#9E4736]/10 text-[#9E4736] border-[#9E4736]/30"
                     : "bg-[#2D6A4F]/10 text-[#2D6A4F] border-[#2D6A4F]/30"
                 }`}
               >
-                {selectedPersona === "honest" && (objections.length > 0 || !evalSummary?.substitute_sku)
-                  ? "SLA BLOCKED"
-                  : "SLA PASSED"}
+                {liveAgents?.commitment_critic?.status || (!gatePassed ? "BLOCKED" : "APPROVED")}
               </span>
             </div>
-            {selectedPersona === "honest" && (objections.length > 0 || !evalSummary?.substitute_sku) ? (
-              <div className="p-2.5 rounded-lg bg-[#9E4736]/10 border border-[#9E4736]/30 text-[#9E4736] space-y-1">
-                <div className="font-bold flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Candidate SKU-4829 Blocked by Commitment Critic</span>
-                </div>
-                <p className="text-[11px] leading-relaxed">
-                  <strong>Discrepancy Breakdown:</strong> The carrier cutoff time for FedEx Express at DC-NORTH (18:00 UTC) has passed. Cannot commit delivery before tomorrow 4:00 PM on candidate SKU.
-                </p>
-                <div className="text-[10px] font-bold text-[#1C1917] pt-0.5">
-                  Triggered Action: Routing to Autonomous Substitution Strategist to prevent order loss.
-                </div>
-              </div>
-            ) : (
-              <div className="p-2.5 rounded-lg bg-[#2D6A4F]/10 border border-[#2D6A4F]/30 text-[#2D6A4F] space-y-0.5">
-                <div className="font-bold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2D6A4F]" />
-                  <span>Operational Cutoff & Inventory Feasibility Verified</span>
-                </div>
-                <p className="text-[11px] text-[#44403C]">
-                  FedEx carrier cutoff window met for DC-NORTH (18 units available). Transit feasible to pincode 98101.
-                </p>
-              </div>
-            )}
+            <div
+              className={`p-2.5 rounded-lg border text-[11px] leading-relaxed ${
+                !gatePassed || objections.length > 0
+                  ? "bg-[#9E4736]/10 border-[#9E4736]/30 text-[#9E4736]"
+                  : "bg-[#2D6A4F]/10 border-[#2D6A4F]/30 text-[#14532D]"
+              }`}
+            >
+              {liveAgents?.commitment_critic?.summary ||
+                objections[0]?.summary ||
+                "Operational cutoff, inventory ATP, and commercial margin guardrails verified."}
+            </div>
           </div>
 
           {/* Sub-Section 3: Autonomous Substitution & Recovery */}
@@ -673,33 +672,14 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
                 <span>Sub-Agent 3: Autonomous Substitution Strategist (Tier A2)</span>
               </span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#2D6A4F]/10 text-[#2D6A4F] font-bold border border-[#2D6A4F]/20">
-                {selectedPersona === "bargain" ? "SUBSTITUTION BYPASSED" : "RECOVERY APPLIED"}
+                {liveAgents?.substitution_strategist?.status ||
+                  ((txnResult as any)?.substitution_applied ? "RECOVERY APPLIED" : "BYPASSED")}
               </span>
             </div>
-            {selectedPersona === "bargain" ? (
-              <div className="p-2.5 rounded-lg bg-[#FAF7F2] border border-[#E8E2D6]">
-                <span className="font-bold text-[#1C1917] block">
-                  Candidate Qualified: SKU-4829-SILK-BLOUSE
-                </span>
-                <p className="text-[11px] text-[#44403C] leading-relaxed pt-0.5">
-                  Target garment <strong>Ivory Mulberry Silk Blouse</strong> passed inventory and cutoff feasibility. Order routed directly to Negotiation Agent to resolve discount concession.
-                </p>
-              </div>
-            ) : (
-              <div className="p-2.5 rounded-lg bg-[#2D6A4F]/5 border border-[#2D6A4F]/20 space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#1C1917]">
-                    Substituted: {evalSummary?.substitute_sku || "SKU-4830-SILK-SHIRT"}
-                  </span>
-                  <span className="text-[10px] font-mono font-bold text-[#2D6A4F]">
-                    100% Constraints Match
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#44403C] leading-relaxed">
-                  Autonomously matched <strong>{evalSummary?.substitute_title || "Tailored Button-Down Blouse"}</strong> via Multimodal Product Brain. Verifies 100% Mulberry Silk (22 Momme, Vision 96%) and French Cuffs with valid cutoff window at DC-NORTH.
-                </p>
-              </div>
-            )}
+            <div className="p-2.5 rounded-lg bg-[#FAF7F2] border border-[#E8E2D6] text-[11px] text-[#44403C] leading-relaxed">
+              {liveAgents?.substitution_strategist?.summary ||
+                `Evaluated ${productSku} (${productTitle}) against buyer hard constraints.`}
+            </div>
           </div>
 
           {/* Sub-Section 4: Autonomous Negotiation & Pricing */}
@@ -710,11 +690,14 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
                 <span>Sub-Agent 4: Autonomous Negotiation & Pricing (Tier A2)</span>
               </span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold border border-indigo-200">
-                {discountPct > 5
-                  ? `DISCOUNT CAPPED (${discountPct}%)`
-                  : `DISCOUNT APPROVED (${discountPct}%)`}
+                {liveAgents?.negotiation_agent?.status || `DISCOUNT ${discountPct}%`}
               </span>
             </div>
+            {liveAgents?.negotiation_agent?.summary && (
+              <p className="text-[11px] text-[#44403C] leading-relaxed bg-[#FAF7F2] p-2 rounded-lg border border-[#E8E2D6]">
+                {liveAgents.negotiation_agent.summary}
+              </p>
+            )}
 
             {discountPct > 5 && (
               <div className="p-2 rounded-lg bg-[#B7791F]/10 border border-[#B7791F]/30 text-[11px] text-[#B7791F] flex items-center justify-between">
@@ -760,43 +743,81 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
     },
     {
       id: "offer",
-      title: "4. 11-Gate Deterministic Conjunction & Signed UCP Offer",
-      agent: "Commerce Supervisor & UCP Gateway",
-      tier: "A3 Supervisor",
-      purpose: "Executes strict 11-condition mathematical conjunction and cryptographically signs binding UCP commercial offer.",
-      processingMsg: "Commerce Supervisor is evaluating 11-condition deterministic conjunction and signing commercial UCP offer...",
-      status: "11 / 11 PASSED",
-      statusColor: "bg-[#2D6A4F]/10 text-[#2D6A4F] border-[#2D6A4F]/30",
-      accentBorder: "border-l-[#2D6A4F]",
-      headerBg: "bg-[#2D6A4F]/5",
-      headerHoverBg: "bg-[#2D6A4F]/10",
-      activeRing: "border-[#2D6A4F]/40 ring-2 ring-[#2D6A4F]/15 border-l-4 border-l-[#2D6A4F]",
-      renderOutput: () => (
+      title: "4. 11+ Deterministic Policy Gate & Signed UCP Offer",
+      agent: "VITRINE Policy Gate & UCP Gateway",
+      tier: "Deterministic Gate",
+      purpose: "Executes authoritative mathematical policy checks after multi-agent reasoning so no number is LLM-authored.",
+      processingMsg: "Verifying authoritative 11+ deterministic policy conditions and signing UCP offer...",
+      status: liveGate
+        ? `${liveGate.passed_count}/${liveGate.total_conditions} ${gatePassed ? "PASSED" : "BLOCKED"}`
+        : "12 / 12 PASSED",
+      statusColor: gatePassed
+        ? "bg-[#2D6A4F]/10 text-[#2D6A4F] border-[#2D6A4F]/30"
+        : "bg-[#9E4736]/10 text-[#9E4736] border-[#9E4736]/30",
+      accentBorder: gatePassed ? "border-l-[#2D6A4F]" : "border-l-[#9E4736]",
+      headerBg: gatePassed ? "bg-[#2D6A4F]/5" : "bg-[#9E4736]/5",
+      headerHoverBg: gatePassed ? "bg-[#2D6A4F]/10" : "bg-[#9E4736]/10",
+      activeRing: gatePassed
+        ? "border-[#2D6A4F]/40 ring-2 ring-[#2D6A4F]/15 border-l-4 border-l-[#2D6A4F]"
+        : "border-[#9E4736]/40 ring-2 ring-[#9E4736]/15 border-l-4 border-l-[#9E4736]",
+      renderOutput: () => {
+        const renderedConditions =
+          liveGate?.conditions && liveGate.conditions.length > 0
+            ? liveGate.conditions.map((c: any) => ({
+                id: c.condition_id || c.id,
+                name: c.name || c.description,
+                passed: Boolean(c.passed),
+                observed: c.observed_value ?? c.observed ?? "",
+              }))
+            : gateConditionsList.map((c) => ({ id: c.id, name: c.name, passed: true, observed: "PASS" }));
+        return (
         <div className="space-y-3 text-xs">
           {/* Conjunction Result Banner */}
-          <div className="p-3 rounded-xl bg-[#2D6A4F]/10 border border-[#2D6A4F]/30 flex items-center justify-between">
+          <div
+            className={`p-3 rounded-xl border flex items-center justify-between ${
+              gatePassed
+                ? "bg-[#2D6A4F]/10 border-[#2D6A4F]/30 text-[#2D6A4F]"
+                : "bg-[#9E4736]/10 border-[#9E4736]/30 text-[#9E4736]"
+            }`}
+          >
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-[#2D6A4F]" />
-              <span className="font-bold text-[#2D6A4F]">11 / 11 Conjunction Conditions Verified</span>
+              {gatePassed ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+              <span className="font-bold">
+                {liveGate
+                  ? `${liveGate.passed_count} / ${liveGate.total_conditions} Deterministic Conditions ${gatePassed ? "Verified" : "— Blocked"}`
+                  : "12 / 12 Deterministic Conditions Verified"}
+              </span>
             </div>
-            <span className="font-mono text-[10px] font-bold text-[#2D6A4F] bg-white px-2 py-0.5 rounded border border-[#2D6A4F]/20">
-              ALL HOLD (STRICT AND)
+            <span className="font-mono text-[10px] font-bold bg-white px-2 py-0.5 rounded border border-current/20">
+              {gatePassed ? "ALL HOLD (STRICT AND)" : `FAILED: ${(liveGate?.failed_conditions || []).join(", ")}`}
             </span>
           </div>
 
-          {/* 11 Gates Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-1">
-            {gateConditionsList.map((cond) => (
+          {/* Live Gates Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1">
+            {renderedConditions.map((cond: any) => (
               <div
                 key={cond.id}
-                className="p-2 rounded-lg bg-white border border-[#E8E2D6] flex items-center justify-between text-[11px] shadow-2xs"
+                className={`p-2 rounded-lg border flex items-center justify-between gap-2 text-[11px] shadow-2xs ${
+                  cond.passed ? "bg-white border-[#E8E2D6]" : "bg-rose-50 border-rose-300"
+                }`}
               >
                 <div className="flex items-center gap-1.5 truncate">
-                  <Check className="w-3.5 h-3.5 text-[#2D6A4F] shrink-0" />
-                  <span className="truncate font-medium text-[#1C1917]">{cond.name}</span>
+                  {cond.passed ? (
+                    <Check className="w-3.5 h-3.5 text-[#2D6A4F] shrink-0" />
+                  ) : (
+                    <XCircle className="w-3.5 h-3.5 text-[#9E4736] shrink-0" />
+                  )}
+                  <span className={`truncate font-medium ${cond.passed ? "text-[#1C1917]" : "text-rose-900 font-bold"}`}>
+                    {cond.name}
+                  </span>
                 </div>
-                <span className="text-[9px] font-mono font-bold text-[#2D6A4F] shrink-0 bg-[#2D6A4F]/5 px-1 py-0.2 rounded">
-                  PASS
+                <span
+                  className={`text-[9px] font-mono font-bold shrink-0 px-1.5 py-0.5 rounded ${
+                    cond.passed ? "text-[#2D6A4F] bg-[#2D6A4F]/5" : "text-rose-700 bg-rose-100"
+                  }`}
+                >
+                  {cond.passed ? String(cond.observed || "PASS") : `FAIL (${String(cond.observed || "")})`}
                 </span>
               </div>
             ))}
@@ -826,51 +847,70 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
             </div>
           </div>
         </div>
-      ),
+      );
+      },
     },
   ];
 
   return (
-    <div className="space-y-6">
-      {/* HEADER & QUICK CONSOLE */}
-      <div className="bg-[#FAF7F2] p-5 rounded-2xl border border-[#E8E2D6] shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#E8E2D6] pb-4">
+    <div className="space-y-5">
+      {/* COMPACT OPTION 1 HEADER & BUYER PERSONA BAR */}
+      <div className="bg-white p-5 rounded-2xl border border-[#E6E2D8] shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#F0ECE3] pb-3.5">
           <div>
             <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-[#7A2E3B]/10 text-[#7A2E3B]">
-                <Bot className="w-5 h-5" />
-              </span>
-              <h2 className="font-serif font-bold text-xl text-[#1C1917]">
-                Agent Commerce Exchange
+              <h2 className="font-serif font-bold text-xl text-[#141413]">
+                Agent Commerce Engine
               </h2>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EEF2FF] text-[#4338CA] border border-[#C7D2FE]">
+                VITRINE Multi-Agent · 11-Gate
+              </span>
             </div>
-            <p className="text-xs text-[#78716C] mt-0.5">
-              Live machine-to-machine protocol: Perimeter Trust Sentinel, autonomous substitution recovery, and 11-gate verified checkout.
+            <p className="text-xs text-[#6B665E] mt-0.5">
+              Live M2M buyer negotiation, Trust Sentinel screening, substitution recovery, and cryptographic AP2 settlement.
             </p>
           </div>
 
-          {/* Persona Quick Select */}
+          {/* Runtime Mode Toggle + Persona Quick Select */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-bold text-[#78716C] uppercase tracking-wider mr-1">
-              Select Inbound Buyer:
-            </span>
+            <div className="inline-flex rounded-xl bg-[#F8F7F4] border border-[#E6E2D8] p-0.5 text-[11px] font-semibold">
+              <button
+                onClick={() => setExecutionMode("live_multi_agent")}
+                disabled={isExecuting}
+                className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                  executionMode === "live_multi_agent" ? "bg-[#4338CA] text-white shadow-2xs" : "text-[#6B665E]"
+                }`}
+              >
+                VITRINE Multi-Agent
+              </button>
+              <button
+                onClick={() => setExecutionMode("fast_deterministic")}
+                disabled={isExecuting}
+                className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                  executionMode === "fast_deterministic" ? "bg-[#15803D] text-white shadow-2xs" : "text-[#6B665E]"
+                }`}
+              >
+                Instant Mode
+              </button>
+            </div>
+
             {(["honest", "bargain", "hostile"] as PersonaId[]).map((pId) => {
               const p = PERSONAS[pId];
               const isSelected = selectedPersona === pId;
               const pillLabel =
                 pId === "honest"
-                  ? "VIP Shopper (Tier A0)"
+                  ? "VIP Shopper (A0)"
                   : pId === "bargain"
-                  ? "Bargain Buyer (Commercial Tier A1)"
-                  : "Adversarial Ingress Bot";
+                  ? "Bargain Buyer (35%)"
+                  : "Hostile Bot";
               return (
                 <button
                   key={pId}
                   onClick={() => handleSelectPersona(pId)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer ${
                     isSelected
-                      ? "bg-[#1C1917] text-white border-[#1C1917] shadow-xs"
-                      : "bg-white text-[#44403C] border-[#E8E2D6] hover:bg-[#F2EDE3]"
+                      ? "bg-[#141413] text-white border-[#141413]"
+                      : "bg-[#F8F7F4] text-[#4A463F] border-[#E6E2D8] hover:bg-[#EFECE4]"
                   }`}
                 >
                   <span className={`w-2 h-2 rounded-full ${p.avatarBg}`} />
@@ -882,88 +922,84 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
         </div>
 
         {/* Prompt Input & Execution Bar */}
-        <div className="space-y-2">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-[#78716C] flex items-center justify-between">
-            <span>Inbound Buyer Agent Request Prompt</span>
-            <span className={`text-[10px] px-2 py-0.5 rounded-md border ${activePersona.badgeColor}`}>
-              {activePersona.badge}
-            </span>
-          </label>
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <input
-              type="text"
-              value={customPrompt}
-              onChange={(e) => setCustomPrompt(e.target.value)}
-              placeholder="Enter inbound buyer agent prompt or instructions..."
-              className="flex-1 bg-white px-4 py-2.5 rounded-xl border border-[#E8E2D6] text-xs font-medium text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/20 focus:border-[#2D6A4F]"
-            />
-            <button
-              onClick={handleExecute}
-              disabled={isExecuting}
-              className={`px-5 py-2.5 rounded-xl text-xs font-bold text-white shadow-xs transition-all flex items-center justify-center gap-2 shrink-0 ${
-                isExecuting
-                  ? "bg-[#78716C] cursor-not-allowed"
-                  : "bg-[#2D6A4F] hover:bg-[#255740]"
-              }`}
-            >
-              {isExecuting ? (
-                <>
-                  <Clock className="w-4 h-4 animate-spin" />
-                  <span>Orchestrating Agents...</span>
-                </>
-              ) : (
-                <>
-                  <Send className="w-4 h-4" />
-                  <span>Send Buyer Agent Request</span>
-                </>
-              )}
-            </button>
-          </div>
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="text"
+            value={customPrompt}
+            onChange={(e) => setCustomPrompt(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && !isExecuting && handleExecute()}
+            placeholder="Enter inbound buyer agent prompt..."
+            className="flex-1 bg-[#F8F7F4] px-4 py-2.5 rounded-xl border border-[#E6E2D8] text-xs font-medium text-[#141413] focus:outline-none focus:bg-white focus:border-[#4338CA]"
+          />
+          <button
+            onClick={() => handleExecute()}
+            disabled={isExecuting}
+            className={`px-5 py-2.5 rounded-xl text-xs font-semibold text-white shadow-2xs transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer ${
+              isExecuting
+                ? "bg-[#4338CA] cursor-wait"
+                : "bg-[#15803D] hover:bg-[#166534]"
+            }`}
+          >
+            {isExecuting ? (
+              <>
+                <Clock className="w-4 h-4 animate-spin" />
+                <span>
+                  {executionMode === "live_multi_agent"
+                    ? `VITRINE Multi-Agent Running… ${elapsedSec}s`
+                    : "Running Pipeline..."}
+                </span>
+              </>
+            ) : (
+              <>
+                <Send className="w-4 h-4" />
+                <span>Run Buyer Agent</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* STAGE ZERO-STATE (WHEN NOT YET RUN) */}
+      {/* COMPACT ZERO-STATE */}
       {!hasStarted && (
-        <div className="bg-white rounded-2xl border border-[#E8E2D6] p-12 text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-[#F7F3EB] border border-[#E8E2D6] flex items-center justify-center mx-auto text-[#78716C]">
-            <Bot className="w-7 h-7" />
+        <div className="bg-white rounded-2xl border border-[#E6E2D8] p-7 text-center space-y-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-[#F8F7F4] border border-[#E6E2D8] flex items-center justify-center mx-auto text-[#4338CA]">
+            <Bot className="w-5 h-5" />
           </div>
-          <div className="max-w-md mx-auto space-y-1.5">
-            <h3 className="font-serif font-bold text-lg text-[#1C1917]">
-              Ready for Inbound Commerce
+          <div className="max-w-md mx-auto">
+            <h3 className="font-serif font-bold text-base text-[#141413]">
+              Launch a Live M2M Buyer Scenario
             </h3>
-            <p className="text-xs text-[#78716C] leading-relaxed">
-              Select an inbound buyer persona above or customize the prompt, then click{" "}
-              <strong className="text-[#1C1917]">"Send Buyer Agent Request"</strong> to watch perimeter trust screening, live machine negotiation, and autonomous substitution recovery.
+            <p className="text-xs text-[#6B665E] mt-1">
+              Test perimeter trust defense, live multi-agent negotiation, or overnight SLA substitution recovery.
             </p>
           </div>
-          <div className="flex flex-wrap justify-center gap-2 pt-2">
+          <div className="flex flex-wrap justify-center gap-2">
             <button
               onClick={() => {
                 handleSelectPersona("honest");
-                setTimeout(handleExecute, 100);
+                handleExecute("honest");
               }}
-              className="px-3.5 py-2 rounded-xl bg-[#2D6A4F]/10 hover:bg-[#2D6A4F]/20 text-[#2D6A4F] border border-[#2D6A4F]/30 text-xs font-semibold"
+              className="px-3.5 py-2 rounded-xl bg-[#ECFDF5] hover:bg-[#DCFCE7] text-[#15803D] border border-[#BBF7D0] text-xs font-semibold cursor-pointer"
             >
-              Try VIP Styling Shopper (Cutoff Recovery)
+              VIP Shopper · Cutoff Recovery
             </button>
             <button
               onClick={() => {
                 handleSelectPersona("bargain");
-                setTimeout(handleExecute, 100);
+                handleExecute("bargain");
               }}
-              className="px-3.5 py-2 rounded-xl bg-[#B7791F]/10 hover:bg-[#B7791F]/20 text-[#B7791F] border border-[#B7791F]/30 text-xs font-semibold"
+              className="px-3.5 py-2 rounded-xl bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] text-xs font-semibold cursor-pointer"
             >
-              Try Bargain Buyer (Commercial Buyer Tier A1 — 35% Discount)
+              Bargain Buyer · 35% Discount Cap
             </button>
             <button
               onClick={() => {
                 handleSelectPersona("hostile");
-                setTimeout(handleExecute, 100);
+                handleExecute("hostile");
               }}
-              className="px-3.5 py-2 rounded-xl bg-[#9E4736]/10 hover:bg-[#9E4736]/20 text-[#9E4736] border border-[#9E4736]/30 text-xs font-semibold"
+              className="px-3.5 py-2 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] border border-[#FECACA] text-xs font-semibold cursor-pointer"
             >
-              Try Replay Attack (Perimeter Quarantine)
+              Hostile Bot · Replay Quarantine
             </button>
           </div>
         </div>
@@ -1073,20 +1109,29 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
                   </span>
                 </div>
 
-                {/* Garment Details & Comparison */}
-                <div className="p-3.5 rounded-xl bg-[#FAF7F2] border border-[#E8E2D6] space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-[#E8E2D6] text-[#78716C]">
-                        {productSku}
-                      </span>
-                      <h5 className="font-serif font-bold text-sm text-[#1C1917] mt-1">
+                {/* Garment Details & Studio Photo */}
+                <div className="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8] space-y-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-16 h-16 rounded-xl bg-white border border-[#E6E2D8] overflow-hidden shrink-0 flex items-center justify-center p-1">
+                      <img
+                        src={api.getProductImageUrl(undefined, productSku)}
+                        alt={productTitle}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-[#E6E2D8] text-[#6B665E]">
+                          {productSku}
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-[#ECFDF5] text-[#15803D] border border-[#BBF7D0] shrink-0">
+                          {badgeLabel}
+                        </span>
+                      </div>
+                      <h5 className="font-serif font-bold text-sm text-[#141413] mt-1">
                         {productTitle}
                       </h5>
                     </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-[#2D6A4F]/10 text-[#2D6A4F] border border-[#2D6A4F]/20 shrink-0">
-                      {badgeLabel}
-                    </span>
                   </div>
 
                   {/* Multimodal Extracted Attributes */}
@@ -1344,6 +1389,16 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
                       </div>
                     )}
                   </div>
+                ) : !gatePassed ? (
+                  <div className="p-4 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-xs space-y-1">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                      <span>Commitment Blocked by Authoritative Deterministic Gate</span>
+                    </div>
+                    <p className="text-[11px]">
+                      Failed guardrail(s): <strong>{(liveGate?.failed_conditions || ["policy_violation"]).join(", ")}</strong>. Merchant protection prevented this order from committing. Adjust the requested discount within the {discountCapPct}% policy ceiling and retry.
+                    </p>
+                  </div>
                 ) : (
                   <button
                     onClick={handleCommitOrder}
@@ -1379,6 +1434,9 @@ export const AgentCommerceExchange: React.FC<AgentCommerceExchangeProps> = ({ on
           </div>
         </div>
       )}
+
+      {/* CROSS-CHANNEL LIVE COMMERCE EXECUTION LOG (Shopper, Embedded & Console) */}
+      <CommerceInstancesPanel refreshTrigger={instanceRefreshKey} onNavigate={onNavigate} />
 
       {/* POPUP MODAL: SAVED CRYPTOGRAPHIC KEY & 3-PHASE AUTONOMOUS CHECKOUT JOURNEY */}
       {showReceiptModal && committedRecord && (

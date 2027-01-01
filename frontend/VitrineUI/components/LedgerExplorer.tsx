@@ -152,6 +152,12 @@ export const LedgerExplorer: React.FC = () => {
         sku: record.sku,
         quantity: record.quantity,
         approved_unit_price_usd: record.unit_price,
+        shipping_cost_usd: record.shipping_cost ?? 8.5,
+        tax_amount_usd: record.tax_amount ?? Number((record.unit_price * record.quantity * 0.08).toFixed(2)),
+        total_paid_usd:
+          record.total_amount ??
+          Number((record.unit_price * record.quantity + (record.shipping_cost ?? 8.5) + (record.tax_amount ?? record.unit_price * record.quantity * 0.08)).toFixed(2)),
+        discount_pct: record.discount_pct ?? 0,
         currency: record.currency || "USD",
       },
       fulfillment_commitment: {
@@ -199,195 +205,96 @@ export const LedgerExplorer: React.FC = () => {
     ledgerCommitments[0];
 
   return (
-    <div className="space-y-7">
-      {/* TOP HEADER: AUDIT LEDGER */}
-      <div className="bg-white border border-ivory-300 rounded-2xl p-6 shadow-enterprise-md space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-ivory-200 pb-5">
+    <div className="space-y-5">
+      {/* COMPACT OPTION 1 HEADER & ACTION BAR */}
+      <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 shadow-xs space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center flex-wrap gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-sage-50 text-sage-800 border border-sage-200">
-                Audit Ledger · Verifiable Commitment Trail
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-serif font-bold text-xl text-[#141413]">
+                Audit Ledger
+              </h2>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#15803D] border border-[#BBF7D0]">
+                {ledgerCommitments.length} Sealed · SHA-256 Chained
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-gold-50 text-gold-800 border border-gold-200">
-                End-to-End Auditability
-              </span>
-              <span className="text-xs text-ink-500 font-medium">
-                Autonomous Commitments, Buyer Agent Mandates, 11-Gate Approvals & Tamper-Evident Seals
-              </span>
+              {isRefreshing && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D]">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Syncing BigQuery...
+                </span>
+              )}
             </div>
-            <h2 className="font-serif font-bold text-2xl text-ink-900 mt-1.5">
-              Audit Ledger: Can We Prove Every Autonomous Promise We Made?
-            </h2>
-            <p className="text-xs text-ink-600 mt-1 max-w-3xl">
-              Every autonomous offer accepted by an AI Buyer Agent or customer—along with its 11-gate Commitment Critic sign-off, warehouse reservation, and promised delivery SLA—is sealed in a tamper-evident Audit Ledger for complete commercial accountability.
+            <p className="text-xs text-[#6B665E] mt-0.5">
+              Immutable BigQuery ledger (<code className="text-[#15803D] font-mono">vitrine_commerce.commitments</code>) sealing every AP2 mandate, 11-gate proof, and SLA commitment.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               onClick={fetchLedgerFromBigQuery}
               disabled={isRefreshing}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-ivory-100 text-ink-900 border border-ivory-300 text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-60"
-              title="Query BigQuery vitrine_commerce.commitments"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE4] text-[#141413] border border-[#E6E2D8] text-xs font-semibold transition-all cursor-pointer disabled:opacity-60"
             >
-              <RefreshCw className={`w-4 h-4 text-[#2D6A4F] ${isRefreshing ? "animate-spin" : ""}`} />
-              <span>
-                {isRefreshing ? "Syncing BigQuery..." : "Refresh BigQuery"}
-              </span>
+              <RefreshCw className={`w-3.5 h-3.5 text-[#15803D] ${isRefreshing ? "animate-spin" : ""}`} />
+              <span>{isRefreshing ? "Syncing..." : "Refresh"}</span>
             </button>
 
             <button
               onClick={handleVerifyAuditTrail}
               disabled={verifying}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-ivory-100 text-ink-900 border border-ivory-300 text-xs font-bold shadow-xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE4] text-[#141413] border border-[#E6E2D8] text-xs font-semibold transition-all cursor-pointer"
             >
-              <ShieldCheck className="w-4 h-4 text-sage-700" />
-              <span>
-                {verifying
-                  ? "Verifying Records..."
-                  : "Verify Audit Trail Integrity"}
-              </span>
+              <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
+              <span>{verifying ? "Verifying..." : "Verify SHA-256 Chain"}</span>
             </button>
 
             <button
               onClick={handleDownloadUnderwritingPack}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1C1917] hover:bg-black text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#141413] hover:bg-black text-white text-xs font-semibold transition-all cursor-pointer"
             >
-              <Download className="w-4 h-4 text-[#95C9AA]" />
-              <span>Underwriting Pack (JSON)</span>
+              <Download className="w-3.5 h-3.5 text-[#86EFAC]" />
+              <span>Underwriting JSON</span>
             </button>
 
             <button
               onClick={handleRecordSampleCommitment}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2D6A4F] hover:bg-[#1E4D38] text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold transition-all cursor-pointer"
             >
-              <PlusCircle className="w-4 h-4" />
-              <span>Record New Approved Order</span>
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Record Order</span>
             </button>
           </div>
         </div>
 
-        {/* THE 5 REQUIRED COMPLIANCE & AUDIT PILLARS */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              1. Order History
-            </div>
-            <div className="text-lg font-serif font-bold text-ink-900 mt-1">
-              {ledgerCommitments.length} Orders
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Complete historical archive
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              2. Approvals
-            </div>
-            <div className="text-lg font-serif font-bold text-sage-700 mt-1">
-              100% Policy-Cleared
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              All 11 store checks verified
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              3. Commitments
-            </div>
-            <div className="text-lg font-serif font-bold text-ink-900 mt-1">
-              Price & SLA Locked
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Guaranteed delivery & SKU
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              4. Audit Trail
-            </div>
-            <div className="text-lg font-serif font-bold text-sage-700 mt-1">
-              Tamper-Proof Log
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Chronological sequence
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full col-span-2 sm:col-span-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              5. Verification
-            </div>
-            <div className="text-lg font-serif font-bold text-sage-700 mt-1">
-              Verified Intact
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Exportable audit certificates
-            </div>
-          </div>
-        </div>
-
         {verifiedBanner && (
-          <div className="p-3.5 rounded-xl bg-sage-50 border border-sage-200 text-sage-900 text-xs font-semibold flex items-center justify-between">
+          <div className="px-3.5 py-2.5 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#14532D] text-xs font-medium flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-sage-600 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
               <span>{verifiedBanner}</span>
             </div>
-            <span className="text-[11px] font-bold text-sage-700">
-              Audit Status: Verified
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#15803D] shrink-0">
+              Intact
             </span>
           </div>
         )}
       </div>
 
-      {/* SECTION 2: COMMITMENT HISTORY TIMELINE & OFFICIAL AUDIT CERTIFICATE (FULL-WIDTH + SLIDE-OVER DRAWER) */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-sage-800 px-2.5 py-0.5 rounded-full bg-sage-50 border border-sage-200">
-                Cryptographic Ledger · Immutable History
-              </span>
-              <span className="text-xs font-semibold text-ink-500">
-                {ledgerCommitments.length} Order Commitments Recorded
-              </span>
-              {isRefreshing && (
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#2D6A4F] bg-sage-50 px-2.5 py-0.5 rounded-full border border-sage-200 animate-pulse">
-                  <Loader2 className="w-3 h-3 animate-spin text-[#2D6A4F]" />
-                  Syncing with BigQuery...
-                </span>
-              )}
-            </div>
-            <h3 className="font-serif font-bold text-xl text-ink-900 mt-1">
-              Verified Order Commitment History Directory
-            </h3>
-            <p className="text-xs text-ink-600 mt-0.5">
-              Full-width audit trail directly from Google Cloud BigQuery (<code className="text-[#2D6A4F] font-mono">vitrine_commerce.commitments</code>). Click any commitment to inspect its cryptographic seal, policy checklist, and export official certificates.
-            </p>
-          </div>
+      {/* SECTION 2: COMMITMENT HISTORY DIRECTORY */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <h3 className="font-serif font-bold text-base text-[#141413]">
+            Commitment Blocks ({filteredCommitments.length})
+          </h3>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-ink-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchFilter}
-                onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder="Search order, SKU, buyer..."
-                className="pl-8 pr-3 py-1.5 rounded-xl bg-white border border-ivory-300 text-xs text-ink-900 focus:outline-none focus:border-sage-600"
-              />
-            </div>
-            <button
-              onClick={fetchLedgerFromBigQuery}
-              disabled={isRefreshing}
-              className="p-1.5 rounded-xl bg-white border border-ivory-300 text-ink-700 hover:text-ink-900 hover:bg-ivory-100 transition-all cursor-pointer disabled:opacity-50"
-              title="Refresh commitments from BigQuery"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-[#2D6A4F] ${isRefreshing ? "animate-spin" : ""}`} />
-            </button>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#6B665E] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              placeholder="Filter by order, SKU, or buyer..."
+              className="pl-8 pr-3 py-1.5 rounded-xl bg-white border border-[#E6E2D8] text-xs text-[#141413] focus:outline-none focus:border-[#15803D] w-64"
+            />
           </div>
         </div>
 
@@ -423,19 +330,31 @@ export const LedgerExplorer: React.FC = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredCommitments.map((rec, index) => {
+              const subtotal = Number((rec.unit_price * (rec.quantity || 1)).toFixed(2));
+              const shipping = rec.shipping_cost != null ? Number(rec.shipping_cost) : 8.5;
+              const tax = rec.tax_amount != null ? Number(rec.tax_amount) : Number((subtotal * 0.08).toFixed(2));
+              const totalPaid =
+                rec.total_amount != null
+                  ? Number(rec.total_amount)
+                  : Number((subtotal + shipping + tax).toFixed(2));
               return (
                 <div
                   key={rec.commitment_id}
                   className="bg-white rounded-2xl border border-ivory-300 p-5 shadow-enterprise flex flex-col justify-between hover:shadow-enterprise-md hover:border-ivory-400 transition-all group"
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="flex items-start justify-between gap-2 mb-2.5">
                       <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-sage-50 text-sage-800 border border-sage-200">
                         Record #{rec.sequence_num || index + 1} · {rec.commitment_id}
                       </span>
-                      <span className="text-sm font-serif font-bold text-sage-700">
-                        ${rec.unit_price.toFixed(2)} USD
-                      </span>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-serif font-bold text-[#15803D]">
+                          ${totalPaid.toFixed(2)} {rec.currency || "USD"}
+                        </div>
+                        <div className="text-[9px] font-mono text-[#6B665E]">
+                          ${rec.unit_price.toFixed(2)} + ${shipping.toFixed(2)} ship + ${tax.toFixed(2)} tax
+                        </div>
+                      </div>
                     </div>
 
                     <h4 className="font-serif font-bold text-base text-ink-900 leading-snug group-hover:text-sage-800 transition-colors">
@@ -562,12 +481,27 @@ export const LedgerExplorer: React.FC = () => {
 
                 <div className="p-2.5 rounded-xl bg-ivory-50 border border-ivory-200">
                   <div className="text-[9px] font-bold uppercase text-ink-500">
-                    Commercial Terms
+                    Total Paid (AP2 Settled)
                   </div>
-                  <div className="font-bold text-sage-700 text-xs mt-0.5">
-                    ${activeCommitment.unit_price.toFixed(2)} (Qty: {activeCommitment.quantity})
+                  <div className="font-bold text-[#15803D] text-xs mt-0.5">
+                    $
+                    {(
+                      activeCommitment.total_amount ??
+                      activeCommitment.unit_price * (activeCommitment.quantity || 1) +
+                        (activeCommitment.shipping_cost ?? 8.5) +
+                        (activeCommitment.tax_amount ??
+                          Number((activeCommitment.unit_price * (activeCommitment.quantity || 1) * 0.08).toFixed(2)))
+                    ).toFixed(2)}{" "}
+                    (Qty: {activeCommitment.quantity})
                   </div>
                   <div className="text-[10px] text-ink-500 mt-0.5 truncate">
+                    Item ${activeCommitment.unit_price.toFixed(2)} · Ship ${(activeCommitment.shipping_cost ?? 8.5).toFixed(2)} · Tax $
+                    {(
+                      activeCommitment.tax_amount ??
+                      Number((activeCommitment.unit_price * (activeCommitment.quantity || 1) * 0.08).toFixed(2))
+                    ).toFixed(2)}
+                  </div>
+                  <div className="text-[10px] text-ink-500 truncate">
                     SKU: {activeCommitment.sku}
                   </div>
                 </div>

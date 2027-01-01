@@ -123,10 +123,14 @@ class BigQueryClient:
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         unit_price = float(record_data.get("unit_price", 0.0))
         quantity = int(record_data.get("quantity", 1))
+        subtotal = round(unit_price * quantity, 2)
+        shipping_cost = float(record_data["shipping_cost"]) if record_data.get("shipping_cost") is not None else 8.50
+        tax_amount = float(record_data["tax_amount"]) if record_data.get("tax_amount") is not None else round(subtotal * 0.08, 2)
+        total_amount = float(record_data["total_amount"]) if record_data.get("total_amount") is not None else round(subtotal + shipping_cost + tax_amount, 2)
         delivery_date = self._format_timestamp(record_data.get("promised_delivery_date"))
 
         # Each block calculates the SHA-256 hash chained to the previous record:
-        # (previous_hash + txn_id + sku + unit_price + timestamp)
+        # (previous_hash + txn_id + sku + unit_price + timestamp) — unchanged to preserve existing chain integrity
         hash_payload = f"{prev_hash}{record_data['txn_id']}{record_data['sku']}{unit_price}{now_iso}"
         current_hash = hashlib.sha256(hash_payload.encode("utf-8")).hexdigest()
 
@@ -143,6 +147,9 @@ class BigQueryClient:
             "vertical_id": str(record_data.get("vertical_id", "apparel")),
             "quantity": quantity,
             "unit_price": unit_price,
+            "shipping_cost": round(shipping_cost, 2),
+            "tax_amount": round(tax_amount, 2),
+            "total_amount": round(total_amount, 2),
             "currency": str(record_data.get("currency", "USD")),
             "realized_margin_pct": float(record_data.get("realized_margin_pct", 0.0)),
             "discount_pct": float(record_data.get("discount_pct", 0.0)),
@@ -169,7 +176,12 @@ class BigQueryClient:
                     persisted_to_bq = True
                     print(f"[BigQueryClient] Successfully persisted commitment {commitment_id} to BigQuery table {self.table_ledger}")
                 else:
-                    print(f"[BigQueryClient] BigQuery insert error: {errors}")
+                    # Graceful retry without additive columns if target table schema hasn't added them yet
+                    print(f"[BigQueryClient] BigQuery insert error: {errors}; retrying base schema...")
+                    base_rec = {k: v for k, v in record.items() if k not in ("shipping_cost", "tax_amount", "total_amount")}
+                    errors2 = client.insert_rows_json(self.table_ledger, [base_rec])
+                    if not errors2:
+                        persisted_to_bq = True
             except Exception as e:
                 print(f"[BigQueryClient] Cloud BigQuery insert exception: {e}")
 
@@ -186,7 +198,11 @@ class BigQueryClient:
                     SELECT 
                         commitment_id, sequence_num, txn_id, prev_hash, current_hash,
                         FORMAT_TIMESTAMP('%Y-%m-%dT%H:%M:%SZ', timestamp) as timestamp,
-                        sku, vertical_id, quantity, unit_price, currency,
+                        sku, vertical_id, quantity, unit_price,
+                        COALESCE(shipping_cost, 8.50) as shipping_cost,
+                        COALESCE(tax_amount, ROUND(unit_price * quantity * 0.08, 2)) as tax_amount,
+                        COALESCE(total_amount, ROUND(unit_price * quantity + COALESCE(shipping_cost, 8.50) + COALESCE(tax_amount, ROUND(unit_price * quantity * 0.08, 2)), 2)) as total_amount,
+                        currency,
                         realized_margin_pct, discount_pct, fit_confidence,
                         FORMAT_TIMESTAMP('%Y-%m-%dT%H:%M:%SZ', promised_delivery_date) as promised_delivery_date,
                         fulfilment_node_id, carrier_id, buyer_agent_id,

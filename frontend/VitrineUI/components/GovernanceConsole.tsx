@@ -144,35 +144,38 @@ export const GovernanceConsole: React.FC<GovernanceConsoleProps> = ({
     9.2 >= marginFloorPct;
 
   return (
-    <div className="space-y-7">
-      {/* TOP HEADER: TRUST & GOVERNANCE — AUTONOMOUS COMMERCE GOVERNANCE */}
-      <div className="bg-white border border-ivory-300 rounded-2xl p-6 shadow-enterprise-md space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-ivory-200 pb-5">
+    <div className="space-y-5">
+      {/* COMPACT OPTION 1 HEADER & LIVE CONTROLS */}
+      <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 shadow-xs space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center flex-wrap gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-gold-50 text-gold-800 border border-gold-200">
-                Trust & Governance · Autonomy Policy Engine
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-sage-50 text-sage-800 border border-sage-200">
-                Commitment Critic Guardrails
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-serif font-bold text-xl text-[#141413]">
+                Governance Guardrails
+              </h2>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  killSwitchActive
+                    ? "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
+                    : "bg-[#ECFDF5] text-[#15803D] border-[#BBF7D0]"
+                }`}
+              >
+                {killSwitchActive ? "Autonomy Paused" : "Auto-Active · Firestore Live"}
               </span>
             </div>
-            <h2 className="font-serif font-bold text-2xl text-ink-900 mt-1.5">
-              Autonomous Commerce Governance: How Much Autonomy Should Commerce Have?
-            </h2>
-            <p className="text-xs text-ink-600 mt-1 max-w-3xl">
-              Commercial directors define the exact guardrails for autonomous AI Buyer Agent negotiations and instant order commitments—controlling maximum discount authority, net profit margin floors, autonomous order value caps, and emergency circuit breakers.
+            <p className="text-xs text-[#6B665E] mt-0.5">
+              Hard deterministic bounds enforced on every AI buyer negotiation: discount ceiling, margin floor, order cap, and vertical gates.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {onSwitchToSentinel && (
               <button
                 onClick={onSwitchToSentinel}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-clay-50 hover:bg-clay-100 text-clay-800 border border-clay-200 text-xs font-bold transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE4] text-[#141413] border border-[#E6E2D8] text-xs font-semibold transition-all cursor-pointer"
               >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Buyer Agent Trust Sentinel</span>
+                <ShieldCheck className="w-3.5 h-3.5 text-[#B91C1C]" />
+                <span>Trust Sentinel</span>
               </button>
             )}
             <button
@@ -183,136 +186,44 @@ export const GovernanceConsole: React.FC<GovernanceConsoleProps> = ({
                   marginFloorPct: 18,
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-ivory-100 hover:bg-ivory-200 text-ink-800 border border-ivory-300 text-xs font-bold transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE4] text-[#141413] border border-[#E6E2D8] text-xs font-semibold transition-all cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset Default Rules</span>
+              <span>Reset</span>
             </button>
-
+            <button
+              onClick={() => setIsDrawerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#141413] hover:bg-black text-white text-xs font-semibold transition-all cursor-pointer"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Tune & Simulate</span>
+            </button>
             <button
               onClick={handleSaveCommercialRules}
               disabled={saving}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2D6A4F] hover:bg-[#1E4D38] text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-60"
             >
-              <Save className="w-4 h-4" />
-              <span>{saving ? "Saving Rules..." : "Save Commercial Rules"}</span>
+              <Save className="w-3.5 h-3.5" />
+              <span>{saving ? "Saving..." : "Save to Firestore"}</span>
             </button>
-          </div>
-        </div>
-
-        {/* THE 5 REQUIRED COMMERCIAL RULES PILLARS */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              1. Discount Limits
-            </div>
-            <div className="text-lg font-serif font-bold text-ink-900 mt-1">
-              Up to {discountCapPct}% Off
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Max promotional discount
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              2. Approval Thresholds
-            </div>
-            <div className="text-lg font-serif font-bold text-ink-900 mt-1">
-              ${maxOrderUSD} Auto-Limit
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Larger orders go to manager
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              3. Margin Protection
-            </div>
-            <div className="text-lg font-serif font-bold text-sage-700 mt-1">
-              {marginFloorPct}% Min Floor
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Net profit after shipping
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              4. Order Value Policies
-            </div>
-            <div className="text-lg font-serif font-bold text-ink-900 mt-1">
-              Tiered Sign-Off
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Retail vs. wholesale rules
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full col-span-2 sm:col-span-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              5. Emergency Controls
-            </div>
-            <div
-              className={`text-lg font-serif font-bold mt-1 ${
-                killSwitchActive ? "text-clay-700" : "text-sage-700"
-              }`}
-            >
-              {killSwitchActive ? "Approvals Paused" : "Auto-Active"}
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Instant manual hold switch
-            </div>
           </div>
         </div>
 
         {savedBanner && (
-          <div className="p-3.5 rounded-xl bg-sage-50 border border-sage-200 text-sage-900 text-xs font-semibold flex items-center justify-between">
+          <div className="px-3.5 py-2.5 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#14532D] text-xs font-medium flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-sage-600 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
               <span>{savedBanner}</span>
             </div>
-            <button
-              onClick={() => setSavedBanner(null)}
-              className="text-xs underline text-sage-700"
-            >
+            <button onClick={() => setSavedBanner(null)} className="text-xs underline text-[#15803D] cursor-pointer">
               Dismiss
             </button>
           </div>
         )}
       </div>
 
-      {/* SECTION 2: COMMERCIAL POLICY MATRIX & EMERGENCY CONTROLS (FULL-WIDTH + SLIDE-OVER DRAWER) */}
-      <div className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gold-800 px-2.5 py-0.5 rounded-full bg-gold-50 border border-gold-200">
-                Live Guardrail Engine · Autonomy Bounds
-              </span>
-              <span className="text-xs font-semibold text-ink-500">
-                3 Autonomous Policies Enforced
-              </span>
-            </div>
-            <h3 className="font-serif font-bold text-xl text-ink-900 mt-1">
-              Commercial Guardrails & Policy Matrix
-            </h3>
-            <p className="text-xs text-ink-600 mt-0.5">
-              Full-width commercial policy controls. Review real-time limits, emergency kill-switches, and open the slide-over console to adjust parameters.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => setIsDrawerOpen(true)}
-              className="px-4 py-2 rounded-xl bg-[#2D6A4F] hover:bg-[#1E4D38] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Configure Guardrails & Test Simulation</span>
-            </button>
-          </div>
-        </div>
+      {/* SECTION 2: COMMERCIAL POLICY MATRIX & EMERGENCY CONTROLS */}
+      <div className="space-y-4">
 
         {/* Full-Width 3-Column Policy Matrix Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">

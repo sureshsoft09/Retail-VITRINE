@@ -21,7 +21,7 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import httpx
 from fastapi import HTTPException
@@ -70,23 +70,63 @@ def _extract_json_object(raw_text: str) -> str:
     return txt
 
 
-def _query_agent_engine_sync(resource_name: str, prompt: str, user_id: str) -> TransactionOrchestrationOutput:
-    """Synchronously streams a query to Vertex AI Agent Engine (invoked in a worker thread)."""
+def _query_agent_engine_sync(
+    resource_name: str,
+    prompt: str,
+    user_id: str,
+    session_id: Optional[str] = None,
+    prior_context_summary: Optional[str] = None,
+    on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> Tuple[TransactionOrchestrationOutput, str]:
+    """Synchronously streams a query to Vertex AI Agent Engine with persistent session_id reuse."""
     remote_app = _get_vertex_agent_engine(resource_name)
-    texts: List[str] = []
-    for event in remote_app.stream_query(user_id=user_id, message=prompt):
-        if isinstance(event, dict):
-            parts = ((event.get("content") or {}).get("parts")) or []
+
+    active_session_id = (session_id or "").strip()
+    effective_prompt = prompt
+    if not active_session_id:
+        sess = remote_app.create_session(user_id=user_id)
+        active_session_id = sess["id"] if isinstance(sess, dict) else getattr(sess, "id", "")
+
+    def _run_stream(sid: str, msg: str) -> List[str]:
+        collected: List[str] = []
+        seen_authors: set[str] = set()
+        for event in remote_app.stream_query(user_id=user_id, session_id=sid, message=msg):
+            author = ""
+            parts = []
+            if isinstance(event, dict):
+                author = str(event.get("author") or "")
+                parts = ((event.get("content") or {}).get("parts")) or []
+            else:
+                author = str(getattr(event, "author", "") or "")
+                content = getattr(event, "content", None)
+                parts = getattr(content, "parts", None) or []
+
+            if author and author not in seen_authors and on_event:
+                seen_authors.add(author)
+                try:
+                    on_event({"author": author, "session_id": sid})
+                except Exception:
+                    pass
+
             for p in parts:
-                if isinstance(p, dict) and p.get("text", "").strip():
-                    texts.append(p["text"].strip())
-        else:
-            content = getattr(event, "content", None)
-            parts = getattr(content, "parts", None) or []
-            for p in parts:
-                t = getattr(p, "text", None)
+                t = p.get("text") if isinstance(p, dict) else getattr(p, "text", None)
                 if isinstance(t, str) and t.strip():
-                    texts.append(t.strip())
+                    collected.append(t.strip())
+        return collected
+
+    try:
+        texts = _run_stream(active_session_id, effective_prompt)
+    except Exception as exc:
+        # Recover transparently if an older Agent Engine session expired
+        if session_id:
+            logger.warning("Agent Engine session %s failed (%s); recreating with prior context.", session_id, exc)
+            sess = remote_app.create_session(user_id=user_id)
+            active_session_id = sess["id"] if isinstance(sess, dict) else getattr(sess, "id", "")
+            if prior_context_summary:
+                effective_prompt = f"Previous session context: {prior_context_summary}\n\nFollow-up request: {prompt}"
+            texts = _run_stream(active_session_id, effective_prompt)
+        else:
+            raise
 
     if not texts:
         raise RuntimeError(f"Vertex AI Agent Engine ({resource_name}) returned no text events.")
@@ -95,26 +135,32 @@ def _query_agent_engine_sync(resource_name: str, prompt: str, user_id: str) -> T
     last_err: Optional[Exception] = None
     for candidate in reversed(texts):
         try:
-            return TransactionOrchestrationOutput.model_validate_json(_extract_json_object(candidate))
+            return TransactionOrchestrationOutput.model_validate_json(_extract_json_object(candidate)), active_session_id
         except Exception as exc:
             last_err = exc
     raise RuntimeError(f"Vertex AI Agent Engine output was not valid TransactionOrchestrationOutput JSON: {last_err}")
 
 
-async def _query_adk_server(prompt: str, user_id: str) -> TransactionOrchestrationOutput:
+async def _query_adk_server(
+    prompt: str,
+    user_id: str,
+    session_id: Optional[str] = None,
+) -> Tuple[TransactionOrchestrationOutput, str]:
     """Invokes the Cloud Run ADK Web/API server (`ADK_SERVER_URL`) and validates strict JSON."""
     adk_base = os.getenv("ADK_SERVER_URL", "http://127.0.0.1:8000").rstrip("/")
     async with httpx.AsyncClient(timeout=180.0) as client:
-        sess = await client.post(f"{adk_base}/apps/transaction/users/{user_id}/sessions", json={})
-        sess.raise_for_status()
-        session_id = sess.json()["id"]
+        active_sid = (session_id or "").strip()
+        if not active_sid:
+            sess = await client.post(f"{adk_base}/apps/transaction/users/{user_id}/sessions", json={})
+            sess.raise_for_status()
+            active_sid = sess.json()["id"]
 
         run_resp = await client.post(
             f"{adk_base}/run",
             json={
                 "app_name": "transaction",
                 "user_id": user_id,
-                "session_id": session_id,
+                "session_id": active_sid,
                 "new_message": {"role": "user", "parts": [{"text": prompt}]},
             },
         )
@@ -130,29 +176,49 @@ async def _query_adk_server(prompt: str, user_id: str) -> TransactionOrchestrati
             raise RuntimeError("Live ADK server returned no output text.")
         for candidate in reversed(final_texts):
             try:
-                return TransactionOrchestrationOutput.model_validate_json(_extract_json_object(candidate))
+                return TransactionOrchestrationOutput.model_validate_json(_extract_json_object(candidate)), active_sid
             except Exception:
                 continue
-        return TransactionOrchestrationOutput.model_validate_json(_extract_json_object(final_texts[-1]))
+        return TransactionOrchestrationOutput.model_validate_json(_extract_json_object(final_texts[-1])), active_sid
+
+
+async def invoke_multi_agent_session(
+    prompt: str,
+    user_id: str = "vitrine-bff",
+    session_id: Optional[str] = None,
+    prior_context_summary: Optional[str] = None,
+    on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> Tuple[TransactionOrchestrationOutput, str, str]:
+    """Invokes Vertex AI Agent Engine (reusing session_id when provided), returning (output, runtime, session_id)."""
+    resource_name = (os.getenv("AGENT_ENGINE_RESOURCE_NAME") or settings.AGENT_ENGINE_RESOURCE_NAME or "").strip()
+    if resource_name:
+        try:
+            out, resolved_sid = await asyncio.to_thread(
+                _query_agent_engine_sync,
+                resource_name,
+                prompt,
+                user_id,
+                session_id,
+                prior_context_summary,
+                on_event,
+            )
+            return out, "vertex_ai_agent_engine", resolved_sid
+        except Exception as exc:
+            logger.warning("Vertex AI Agent Engine (%s) failed (%s); falling back to ADK_SERVER_URL.", resource_name, exc)
+            if not os.getenv("ADK_SERVER_URL"):
+                raise
+
+    out, resolved_sid = await _query_adk_server(prompt=prompt, user_id=user_id, session_id=session_id)
+    return out, "cloud_run_adk_agents", resolved_sid
 
 
 async def invoke_multi_agent(
     prompt: str,
     user_id: str = "vitrine-bff",
 ) -> Tuple[TransactionOrchestrationOutput, str]:
-    """Invokes Vertex AI Agent Engine when configured, else falls back to Cloud Run ADK server."""
-    resource_name = (os.getenv("AGENT_ENGINE_RESOURCE_NAME") or settings.AGENT_ENGINE_RESOURCE_NAME or "").strip()
-    if resource_name:
-        try:
-            out = await asyncio.to_thread(_query_agent_engine_sync, resource_name, prompt, user_id)
-            return out, "vertex_ai_agent_engine"
-        except Exception as exc:
-            logger.warning("Vertex AI Agent Engine (%s) failed (%s); falling back to ADK_SERVER_URL.", resource_name, exc)
-            if not os.getenv("ADK_SERVER_URL"):
-                raise
-
-    out = await _query_adk_server(prompt=prompt, user_id=user_id)
-    return out, "cloud_run_adk_agents"
+    """Backward-compatible wrapper returning (output, runtime_source)."""
+    out, runtime_source, _ = await invoke_multi_agent_session(prompt=prompt, user_id=user_id)
+    return out, runtime_source
 
 
 def verify_agent_output_against_gate(
@@ -343,16 +409,41 @@ async def run_live_multi_agent_with_gate(
     authorization_channel: str = "device_biometric",
     ap2_mandate: Optional[Dict[str, Any]] = None,
     buyer_reputation: float = 0.95,
+    agent_session_id: Optional[str] = None,
+    prior_context_summary: Optional[str] = None,
+    is_followup: bool = False,
+    on_agent_event: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
-    """Runs Live Multi-Agent (Vertex AI Agent Engine -> ADK fallback) + Post-Agent 12-Gate and returns unified transaction payload."""
-    prompt_parts = [f"Evaluate full transaction for {sku} to pincode {pincode}."]
-    if requested_discount_pct is not None and requested_discount_pct > 0:
-        prompt_parts.append(f"Shopper requested {requested_discount_pct}% discount.")
-    if natural_language_prompt:
-        prompt_parts.append(f"Shopper moment intent: {natural_language_prompt}")
+    """Runs Live Multi-Agent (reusing Vertex AI Agent Engine session_id on follow-ups) + Post-Agent 12-Gate."""
+    if is_followup and natural_language_prompt:
+        prompt_parts = [
+            f"Follow-up in this active transaction session (current SKU: {sku}, destination pincode: {pincode}):",
+            natural_language_prompt,
+        ]
+        if requested_discount_pct is not None and requested_discount_pct > 0:
+            prompt_parts.append(
+                f"Evaluate the requested {requested_discount_pct}% discount against merchant policy (discount cap & margin floor). "
+                f"Re-evaluate promise, critic, and negotiation and return updated structured TransactionOrchestrationOutput JSON."
+            )
+        else:
+            prompt_parts.append(
+                "Answer the shopper's follow-up clearly in executive_summary while returning updated structured TransactionOrchestrationOutput JSON."
+            )
+    else:
+        prompt_parts = [f"Evaluate full transaction for {sku} to pincode {pincode}."]
+        if requested_discount_pct is not None and requested_discount_pct > 0:
+            prompt_parts.append(f"Shopper requested {requested_discount_pct}% discount.")
+        if natural_language_prompt:
+            prompt_parts.append(f"Shopper moment intent: {natural_language_prompt}")
     prompt = " ".join(prompt_parts)
 
-    agent_out, runtime_source = await invoke_multi_agent(prompt=prompt, user_id=buyer_agent_id or "vitrine-bff")
+    agent_out, runtime_source, resolved_session_id = await invoke_multi_agent_session(
+        prompt=prompt,
+        user_id=buyer_agent_id or "vitrine-bff",
+        session_id=agent_session_id,
+        prior_context_summary=prior_context_summary,
+        on_event=on_agent_event,
+    )
     post_gate = verify_agent_output_against_gate(
         agent_output=agent_out,
         ap2_mandate=ap2_mandate,
@@ -417,6 +508,7 @@ async def run_live_multi_agent_with_gate(
         "status": agent_out.status if post_gate["gate_passed"] else "BLOCKED_GATE",
         "execution_mode": "live_multi_agent",
         "orchestration_runtime": runtime_source,
+        "agent_session_id": resolved_session_id,
         "agent_engine_resource": (os.getenv("AGENT_ENGINE_RESOURCE_NAME") or settings.AGENT_ENGINE_RESOURCE_NAME or ""),
         "gate_passed": post_gate["gate_passed"],
         "llm_gate_override_blocked": post_gate["llm_gate_override_blocked"],

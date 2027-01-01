@@ -74,7 +74,16 @@ def _extract_attributes_via_gemini(product: Dict[str, Any], image_bytes: Optiona
     return None
 
 
-def _fetch_gcs_image_bytes(gcs_uri: str) -> Optional[bytes]:
+def _fetch_gcs_image_bytes(gcs_uri: str, sku: Optional[str] = None) -> Optional[bytes]:
+    # Check bundled studio asset first for instant zero-latency serving
+    if sku:
+        from pathlib import Path
+        local_asset = Path(__file__).resolve().parent.parent.parent / "vto" / "assets" / "images" / f"{sku}.jpg"
+        if local_asset.exists():
+            try:
+                return local_asset.read_bytes()
+            except Exception:
+                pass
     if not gcs_uri or not gcs_uri.startswith("gs://"):
         return None
     if os.getenv("VITRINE_OFFLINE_STORE", "").lower() in ("1", "true", "yes"):
@@ -84,7 +93,7 @@ def _fetch_gcs_image_bytes(gcs_uri: str) -> Optional[bytes]:
 
         without_scheme = gcs_uri[5:]
         bucket_name, blob_path = without_scheme.split("/", 1)
-        client = storage.Client(project=os.getenv("GCP_PROJECT_ID", "gcp-aibuildercup-project"))
+        client = storage.Client(project=os.getenv("GCP_PROJECT_ID", "commerceagentathonproj"))
         blob = client.bucket(bucket_name).blob(blob_path)
         if blob.exists(timeout=3.0):
             return blob.download_as_bytes(timeout=6.0)

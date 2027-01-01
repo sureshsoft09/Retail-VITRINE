@@ -62,6 +62,11 @@ export interface CommitmentRecord {
   sku: string;
   quantity: number;
   unit_price: number;
+  shipping_cost?: number;
+  tax_amount?: number;
+  total_amount?: number;
+  discount_pct?: number;
+  realized_margin_pct?: number;
   currency?: string;
   fulfilment_node_id: string;
   carrier_id: string;

@@ -13,6 +13,16 @@ import {
   VtoTryOnResult,
 } from "./types";
 
+export interface PipelineStageEvent {
+  stage_id: string;
+  label: string;
+  status: "pending" | "running" | "done" | "blocked" | "awaiting_sign";
+  detail?: string;
+  subagent?: string;
+  agent_session_id?: string;
+  data?: any;
+}
+
 // Base URLs defaulting to local live services (or overridden via VITE_BFF_API_URL / VITE_UCP_API_URL)
 const BFF_BASE = import.meta.env.VITE_BFF_API_URL || "http://127.0.0.1:8080";
 const UCP_BASE = import.meta.env.VITE_UCP_API_URL || "http://127.0.0.1:8082";
@@ -102,6 +112,7 @@ export const api = {
     naturalLanguagePrompt?: string;
     constraints?: Record<string, any>;
     requestedDiscountPct?: number;
+    executionMode?: "live_multi_agent" | "fast_deterministic";
     ap2Mandate?: {
       mandate_id?: string;
       nonce?: string;
@@ -119,11 +130,15 @@ export const api = {
       action: params.action || "NEGOTIATE",
       sku: params.sku || "SKU-4829-SILK-BLOUSE",
       natural_language_prompt: params.naturalLanguagePrompt,
-      constraints: params.constraints || {
-        pincode: "98101",
-        deadline: "Tomorrow by 4:00 PM",
-        fabric: "100% Mulberry Silk",
-        sleeve: "French Cuffs",
+      execution_mode: params.executionMode || "live_multi_agent",
+      constraints: {
+        sku: params.sku || "SKU-4829-SILK-BLOUSE",
+        ...(params.constraints || {
+          pincode: "98101",
+          deadline: "Tomorrow by 4:00 PM",
+          fabric: "100% Mulberry Silk",
+          sleeve: "French Cuffs",
+        }),
       },
       requested_discount_pct: params.requestedDiscountPct ?? (params.persona === "bargain_hunter" ? 35.0 : 10.0),
       ap2_mandate: params.ap2Mandate || {
@@ -334,6 +349,7 @@ export const api = {
     delivery_pincode?: string;
     scenario?: string;
     custom_prompt?: string;
+    execution_mode?: "live_multi_agent" | "fast_deterministic";
   }): Promise<TransactionResponse> {
     const persona =
       params.scenario === "bargain" || params.scenario === "bargain_hunter"
@@ -347,7 +363,9 @@ export const api = {
       sku: params.sku,
       naturalLanguagePrompt: params.custom_prompt,
       requestedDiscountPct: params.requested_discount_pct,
+      executionMode: params.execution_mode || "live_multi_agent",
       constraints: {
+        sku: params.sku,
         pincode: params.delivery_pincode || "98101",
         deadline: "Tomorrow by 4:00 PM",
       },
@@ -418,10 +436,10 @@ export const api = {
     return fetchJson(`${BFF_BASE}/api/control-tower/expected-impact`);
   },
 
-  async askMerchantVoiceOps(question: string): Promise<any> {
+  async askMerchantVoiceOps(question: string, history?: Array<{ role: string; text: string }>): Promise<any> {
     return fetchJson(`${BFF_BASE}/api/control-tower/voice-query`, {
       method: "POST",
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, history: history || [] }),
     });
   },
 
@@ -473,11 +491,93 @@ export const api = {
     fit_confidence_score?: number;
     persona?: string;
     execution_mode?: "live_multi_agent" | "fast_deterministic";
+    channel?: "SHOPPER" | "EMBEDDED" | "CONSOLE";
+    agent_session_id?: string;
+    active_sku?: string;
+    active_checkout_id?: string;
+    is_followup?: boolean;
+    is_order_sealed?: boolean;
+    sealed_commitment_id?: string;
+    sealed_total_amount?: number;
+    conversation_summary?: string;
   }): Promise<any> {
     return fetchJson(`${BFF_BASE}/api/moment/execute`, {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  },
+
+  async executeMomentStream(
+    payload: {
+      prompt?: string;
+      input_mode?: string;
+      preset_moment?: string;
+      apply_wardrobe?: boolean;
+      user_id?: string;
+      pincode?: string;
+      requested_discount_pct?: number;
+      fit_confidence_score?: number;
+      persona?: string;
+      execution_mode?: "live_multi_agent" | "fast_deterministic";
+      channel?: "SHOPPER" | "EMBEDDED" | "CONSOLE";
+      agent_session_id?: string;
+      active_sku?: string;
+      active_checkout_id?: string;
+      is_followup?: boolean;
+      is_order_sealed?: boolean;
+      sealed_commitment_id?: string;
+      sealed_total_amount?: number;
+      conversation_summary?: string;
+    },
+    onStage?: (ev: PipelineStageEvent) => void
+  ): Promise<any> {
+    try {
+      const res = await fetch(`${BFF_BASE}/api/moment/execute-stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok || !res.body) {
+        return api.executeMoment(payload);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finalResult: any = null;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() || "";
+
+        for (const frame of frames) {
+          let evName = "message";
+          let dataStr = "";
+          for (const line of frame.split("\n")) {
+            if (line.startsWith("event:")) evName = line.slice(6).trim();
+            else if (line.startsWith("data:")) dataStr += line.slice(5).trim();
+          }
+          if (!dataStr) continue;
+          try {
+            const parsed = JSON.parse(dataStr);
+            if (evName === "stage" && onStage) {
+              onStage(parsed as PipelineStageEvent);
+            } else if (evName === "result") {
+              finalResult = parsed;
+            }
+          } catch {
+            // ignore malformed chunk
+          }
+        }
+      }
+      if (finalResult) return finalResult;
+      return api.executeMoment(payload);
+    } catch {
+      return api.executeMoment(payload);
+    }
   },
 
   // Shopper Wardrobe Context Memory
@@ -563,6 +663,28 @@ export const api = {
 
   async getUnderwritingPack(): Promise<any> {
     return fetchJson(`${BFF_BASE}/api/ledger/underwriting-pack`);
+  },
+
+  // Cross-Channel Commerce Execution Instances (Shopper, Embedded & Console)
+  async listCommerceInstances(params?: {
+    channel?: string;
+    status?: string;
+    limit?: number;
+  }): Promise<{
+    total: number;
+    counts: { total: number; committed: number; awaiting_sign: number; blocked: number; quarantined: number };
+    instances: any[];
+  }> {
+    const q = new URLSearchParams();
+    if (params?.channel && params.channel !== "ALL") q.set("channel", params.channel);
+    if (params?.status && params.status !== "ALL") q.set("status", params.status);
+    if (params?.limit) q.set("limit", String(params.limit));
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return fetchJson(`${BFF_BASE}/api/commerce/instances${qs}`);
+  },
+
+  async getCommerceInstance(instanceId: string): Promise<any> {
+    return fetchJson(`${BFF_BASE}/api/commerce/instances/${encodeURIComponent(instanceId)}`);
   },
 
   // UCP Accept Offer Endpoint with automatic fallback to BFF /api/admin/ledger/commit

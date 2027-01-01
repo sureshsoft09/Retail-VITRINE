@@ -168,175 +168,101 @@ export const PromiseInspector: React.FC = () => {
     inventoryReady && deliveryReady && marginHealthy && orderValueCompliant;
 
   return (
-    <div className="space-y-7">
-      {/* TOP BANNER: PROMISE INTELLIGENCE */}
-      <div className="bg-white border border-ivory-300 rounded-2xl p-6 shadow-enterprise-md space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-ivory-200 pb-5">
+    <div className="space-y-5">
+      {/* COMPACT OPTION 1 HEADER & LIVE VERDICT STRIP */}
+      <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center flex-wrap gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-sage-50 text-sage-800 border border-sage-200">
-                Promise Intelligence · Verification Engine
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-gold-50 text-gold-800 border border-gold-200">
+            <div className="flex items-center gap-2">
+              <h2 className="font-serif font-bold text-xl text-[#141413]">
+                Promise Intelligence
+              </h2>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#15803D] border border-[#BBF7D0]">
                 Commitment Critic Active
               </span>
-              <span className="text-xs text-ink-500 font-medium">
-                Live ATP Stock, Carrier SLA Confidence, Net Margin & Supplier Reliability
-              </span>
             </div>
-            <h2 className="font-serif font-bold text-2xl text-ink-900 mt-1.5">
-              Promise Verification: Can We Keep Our Autonomous Commitment?
-            </h2>
-            <p className="text-xs text-ink-600 mt-1 max-w-3xl">
-              Before any AI Buyer Agent or customer order receives a binding delivery promise, VITRINE’s Promise Intelligence engine and 11-gate Commitment Critic verify real-time warehouse ATP stock, safety buffers, carrier SLA windows, and net product margin.
+            <p className="text-xs text-[#6B665E] mt-0.5">
+              Live warehouse ATP, safety reserves, carrier cutoffs, and net margin before any autonomous offer is locked.
             </p>
           </div>
 
-          <div
-            className={`px-4 py-3 rounded-xl border flex items-center gap-3 shrink-0 ${
-              canKeepPromise
-                ? "bg-sage-50 border-sage-300 text-sage-900"
-                : "bg-clay-50 border-clay-300 text-clay-900"
-            }`}
-          >
-            {canKeepPromise ? (
-              <CheckCircle2 className="w-6 h-6 text-sage-600 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-6 h-6 text-clay-600 shrink-0" />
-            )}
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider">
-                Promise Verification Verdict
-              </div>
-              <div className="text-sm font-serif font-bold">
-                {canKeepPromise
-                  ? "Yes — Promise Verified & Safe to Commit"
-                  : "Hold — Reroute Hub or Adjust Offer"}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div
+              className={`px-3.5 py-2 rounded-xl border flex items-center gap-2.5 ${
+                canKeepPromise
+                  ? "bg-[#ECFDF5] border-[#BBF7D0] text-[#14532D]"
+                  : "bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]"
+              }`}
+            >
+              {canKeepPromise ? (
+                <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-[#B91C1C] shrink-0" />
+              )}
+              <div className="text-xs font-bold">
+                {canKeepPromise ? "Promise Verified · Safe to Commit" : "Hold · Reroute or Adjust"}
               </div>
             </div>
+
+            <button
+              onClick={() => setIsDrawerOpen(true)}
+              className="px-3.5 py-2 rounded-xl bg-[#141413] hover:bg-black text-white text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <PackageCheck className="w-3.5 h-3.5" />
+              <span>Promise Simulator</span>
+            </button>
           </div>
         </div>
 
-        {/* THE 5 REQUIRED FULFILLMENT & COMMITMENT PILLARS */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-                1. Inventory Status
-              </span>
-              <Boxes className="w-3.5 h-3.5 text-sage-700" />
+        {/* COMPACT 4-KPI TELEMETRY STRIP */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-[#F0ECE3]">
+          <div className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">
+              ATP Stock ({selectedHub.id})
             </div>
-            <div className="text-lg font-serif font-bold text-ink-900 mt-1">
-              {selectedHub.availableToShip} Units Ready
-            </div>
-            <div className="text-[11px] font-medium text-sage-700 mt-0.5 leading-snug">
-              +{selectedHub.safetyReserve} Safety Stock Protected
+            <div className="text-base font-serif font-bold text-[#141413] mt-0.5">
+              {selectedHub.availableToShip} Ready <span className="text-[11px] font-sans font-semibold text-[#15803D]">(+{selectedHub.safetyReserve} reserve)</span>
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-                2. Fulfillment Readiness
-              </span>
-              <PackageCheck className="w-3.5 h-3.5 text-sage-700" />
+          <div className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">
+              Dispatch & Cutoff
             </div>
-            <div
-              className={`text-lg font-serif font-bold mt-1 ${
-                inventoryReady ? "text-sage-700" : "text-clay-700"
-              }`}
-            >
-              {inventoryReady ? "Ready for Dispatch" : "Reserve Locked"}
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              {selectedHub.cutoffTime}
+            <div className={`text-base font-serif font-bold mt-0.5 ${inventoryReady ? "text-[#15803D]" : "text-[#B91C1C]"}`}>
+              {inventoryReady ? selectedHub.cutoffTime : "Reserve Locked"}
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-                3. Delivery Confidence
-              </span>
-              <Truck className="w-3.5 h-3.5 text-sage-700" />
+          <div className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">
+              Carrier SLA
             </div>
-            <div
-              className={`text-lg font-serif font-bold mt-1 ${
-                deliveryReady ? "text-sage-700" : "text-gold-700"
-              }`}
-            >
-              {selectedHub.deliveryConfidence} ({selectedHub.transitHours}h)
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              {selectedHub.carrier}
+            <div className={`text-base font-serif font-bold mt-0.5 ${deliveryReady ? "text-[#141413]" : "text-[#B45309]"}`}>
+              {selectedHub.deliveryConfidence} · {selectedHub.transitHours}h
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-                4. Margin Health
-              </span>
-              <DollarSign className="w-3.5 h-3.5 text-sage-700" />
+          <div className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#E6E2D8]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B665E]">
+              Net Margin (Floor {marginFloorPct}%)
             </div>
-            <div
-              className={`text-lg font-serif font-bold mt-1 ${
-                marginHealthy ? "text-sage-700" : "text-clay-700"
-              }`}
-            >
-              {netMarginPct}% Net Margin
-            </div>
-            <div className="text-[11px] text-ink-600 mt-0.5 leading-snug">
-              Store Floor: {marginFloorPct}% (${netProfitUsd.toFixed(2)} Profit)
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between h-full col-span-1 sm:col-span-2 lg:col-span-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-                5. Supplier Reliability
-              </span>
-              <Award className="w-3.5 h-3.5 text-berry-700" />
-            </div>
-            <div className="text-lg font-serif font-bold text-ink-900 mt-1">
-              99.2% On-Time
-            </div>
-            <div className="text-[11px] text-berry-700 font-medium mt-0.5 leading-snug">
-              Certified Italian & French Mills
+            <div className={`text-base font-serif font-bold mt-0.5 ${marginHealthy ? "text-[#15803D]" : "text-[#B91C1C]"}`}>
+              {netMarginPct}% <span className="text-[11px] font-sans font-normal text-[#6B665E]">(${netProfitUsd.toFixed(2)})</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* SECTION 2: MULTI-HUB INVENTORY & FULFILLMENT NETWORK (FULL-WIDTH DIRECTORY + SLIDE-OVER DRAWER) */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-sage-800 px-2.5 py-0.5 rounded-full bg-sage-50 border border-sage-200">
-                Fulfillment Architecture · Multi-Hub Network
-              </span>
-              <span className="text-xs font-semibold text-ink-500">
-                {FULFILLMENT_HUBS.length} Fulfillment Hubs Active
-              </span>
-            </div>
-            <h3 className="font-serif font-bold text-xl text-ink-900 mt-1">
-              Distribution Hub & Store Inventory Network
-            </h3>
-            <p className="text-xs text-ink-600 mt-0.5">
-              Full-width fulfillment network directory. Inspect stock ATP, safety buffers, transit SLAs, and launch the real-time promise simulator.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => setIsDrawerOpen(true)}
-              className="px-4 py-2 rounded-xl bg-[#2D6A4F] hover:bg-[#1E4D38] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <PackageCheck className="w-3.5 h-3.5" />
-              <span>Launch Promise Simulator</span>
-            </button>
-          </div>
+      {/* SECTION 2: MULTI-HUB INVENTORY & FULFILLMENT NETWORK */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-serif font-bold text-base text-[#141413]">
+            Fulfillment Hubs ({FULFILLMENT_HUBS.length})
+          </h3>
+          <span className="text-xs text-[#6B665E]">
+            Click any hub to inspect ATP math & test live carrier SLA
+          </span>
         </div>
 
         {/* Full-Width 3-Column Hub Card Grid */}
